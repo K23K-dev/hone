@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { lavender } from './theme';
 import { ApiError, requestJson } from './api';
-import type { JobSnapshot, Problem, RunResult } from '../shared';
+import type { JobSnapshot, Problem, RunResult } from '@/shared';
 
 export type Execution = {
   mode: 'example' | 'submit';

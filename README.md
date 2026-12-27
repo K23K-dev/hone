@@ -8,7 +8,7 @@ Problems, grading cases, and submissions live in Neon; drafts and stars stay in 
 - **Practice platform.** Problems come in decks for Python (with NumPy, pandas, and PyTorch
   helpers) and web development with Express. Run grades the first example; Submit grades every
   case. Drafts and stars save in the browser, and only an accepted submission marks a problem
-  solved. The graders live in `judge/sandbox/`: `grade.py` for Python, and `grade.mjs` for
+  solved. The graders live in `judge/graders/`: `grade.py` for Python, and `grade.mjs` for
   Express code, tested against an in-memory Postgres.
 - **Execution service.** The website calls the Go judge over gRPC (`judge/judge.proto`,
   `judge/main.go`). Every grading runs in a fresh Docker container with no network, a read-only
@@ -16,7 +16,7 @@ Problems, grading cases, and submissions live in Neon; drafts and stars stay in 
   the judge kills and removes it (`judge/sandbox.go`). Stop cancels a queued or running
   submission, and a Run stops when its request is canceled (`judge/main.go`).
 - **Durable queue.** Submit stores the job in Postgres before answering, keyed by a UUID the
-  browser reuses on every retry (`src/lib/useRunner.ts`). `INSERT … ON CONFLICT DO NOTHING`
+  browser reuses on every retry (`src/client/useRunner.ts`). `INSERT … ON CONFLICT DO NOTHING`
   makes those retries idempotent (`judge/db.go`). Two execution slots claim jobs with
   `FOR UPDATE SKIP LOCKED` under a 60-second lease and an owner token. If a judge dies, its
   job is claimed again once the lease expires, and the old owner's result is rejected. A
@@ -25,12 +25,14 @@ Problems, grading cases, and submissions live in Neon; drafts and stars stay in 
 
 ## Project layout
 
+TypeScript imports use `@/` for `src/` and `./` for files in the same directory.
+
 - `src/app/`: Next.js pages: `page.tsx` is the problem list (`/`), and
   `problems/[id]/page.tsx` is a problem. `api/[...path]/route.ts` hands every `/api` request to
   `server/router.ts`.
 - `src/components/`: React components built with Mantine. `AppProvider.tsx` uses SWR to cache
   the catalog and refresh progress on navigation and after submissions.
-- `src/lib/`: `api.ts` fetches data, `useRunner.ts` handles Run, Submit, and Stop, and
+- `src/client/`: `api.ts` fetches data, `useRunner.ts` handles Run, Submit, and Stop, and
   `theme.ts` defines the Mantine theme.
 - `src/shared.ts`: the types both sides use.
 - `src/server/`: the backend.
@@ -45,8 +47,8 @@ Problems, grading cases, and submissions live in Neon; drafts and stars stay in 
   - `db.go`: all the SQL.
   - `sandbox.go`: runs each grading in a fresh, locked-down Docker container.
   - `judge.proto`: the gRPC contract. Buf generates the TypeScript client types with
-    `buf.web.yaml` and the Go bindings with `buf.gen.yaml`. Git ignores the generated files.
-  - `sandbox/`: the two grader images (`python.Dockerfile` with `grade.py`,
+    `buf.web.yaml` and the Go bindings with `buf.go.yaml`. Git ignores the generated files.
+  - `graders/`: the two grader images (`python.Dockerfile` with `grade.py`,
     `javascript.Dockerfile` with `grade.mjs`).
   - `deploy/`: the VM's systemd unit and Caddyfile.
 

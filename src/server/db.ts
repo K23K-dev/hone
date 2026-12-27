@@ -1,6 +1,6 @@
 import { attachDatabasePool } from '@vercel/functions';
 import { Pool } from 'pg';
-import type { Attempt, Catalog, Problem, ProgressData } from '../shared';
+import type { Attempt, Catalog, Problem, ProgressData } from '@/shared';
 
 let pool: Pool | undefined;
 

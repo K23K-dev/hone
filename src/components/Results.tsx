@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Code, EmptyState, Group, Loader, Stack, Text } from '@mantine/core';
 import { Check, CircleAlert, CircleCheck, Terminal, X } from 'lucide-react';
-import type { Execution } from '../lib/useRunner';
+import type { Execution } from '@/client/useRunner';
 
 function Value({ label, value, color }: { label: string; value: string; color?: string }) {
   return (

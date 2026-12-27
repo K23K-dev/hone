@@ -1,7 +1,7 @@
 import { Box, Group, Paper, RingProgress, Stack, Text, Title } from '@mantine/core';
 import { BarChart3 } from 'lucide-react';
-import type { Problem, ProgressData } from '../shared';
-import { DIFFICULTIES, DIFFICULTY_COLORS } from '../lib/theme';
+import type { Problem, ProgressData } from '@/shared';
+import { DIFFICULTIES, DIFFICULTY_COLORS } from '@/client/theme';
 
 export default function ProgressSidebar({ problems, progress }: { problems: Problem[]; progress: ProgressData }) {
   const totals = DIFFICULTIES.map((difficulty) => {

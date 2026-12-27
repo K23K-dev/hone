@@ -1,5 +1,5 @@
 import { after } from 'next/server';
-import { router } from '../../../server/router';
+import { router } from '@/server/router';
 
 async function handle(request: Request) {
   const response = router.fetch(request);

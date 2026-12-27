@@ -3,12 +3,12 @@
 import { memo, useCallback, useMemo } from 'react';
 import { useLocalStorage } from '@mantine/hooks';
 import { Accordion, Container, Flex, Group, Progress, Stack, Text, Title } from '@mantine/core';
-import { APP_NAME } from '../lib/theme';
-import { useAppData } from '../components/AppProvider';
-import ProblemTable from '../components/ProblemTable';
-import ProgressSidebar from '../components/ProgressSidebar';
-import TopBar from '../components/TopBar';
-import classes from '../components/Practice.module.css';
+import { APP_NAME } from '@/client/theme';
+import { useAppData } from '@/components/AppProvider';
+import ProblemTable from '@/components/ProblemTable';
+import ProgressSidebar from '@/components/ProgressSidebar';
+import TopBar from '@/components/TopBar';
+import classes from '@/components/Practice.module.css';
 
 const MemoizedProgressSidebar = memo(ProgressSidebar);
 

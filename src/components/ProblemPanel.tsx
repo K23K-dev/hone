@@ -17,8 +17,8 @@ import {
 } from '@mantine/core';
 import { ArrowLeft, Check, ChevronRight, Code2, FileCode2, History, X } from 'lucide-react';
 import CodeEditor from './CodeEditor';
-import type { Attempt, Problem } from '../shared';
-import { DIFFICULTY_COLORS } from '../lib/theme';
+import type { Attempt, Problem } from '@/shared';
+import { DIFFICULTY_COLORS } from '@/client/theme';
 import classes from './Practice.module.css';
 
 export type ProblemTab = 'question' | 'solution' | 'history';

@@ -1,8 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import type { CSSProperties, ReactNode } from 'react';
 import { ColorSchemeScript, MantineProvider, mantineHtmlProps } from '@mantine/core';
-import AppProvider from '../components/AppProvider';
-import { APP_NAME, theme } from '../lib/theme';
+import AppProvider from '@/components/AppProvider';
+import { APP_NAME, theme } from '@/client/theme';
 import '@fontsource-variable/geist';
 import '@mantine/core/styles.css';
 

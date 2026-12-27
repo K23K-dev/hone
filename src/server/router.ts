@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z, ZodError } from 'zod';
-import { MAX_CODE_CHARACTERS } from '../shared';
+import { MAX_CODE_CHARACTERS } from '@/shared';
 import { readCatalog, readProgress } from './db';
 import { judge } from './judge';
 

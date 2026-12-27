@@ -2,7 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Anchor, Group } from '@mantine/core';
-import { APP_NAME } from '../lib/theme';
+import { APP_NAME } from '@/client/theme';
 
 export default function TopBar({ children }: { children?: ReactNode }) {
   return (

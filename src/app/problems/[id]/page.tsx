@@ -17,16 +17,16 @@ import {
   Title,
 } from '@mantine/core';
 import { ArrowUp, ChevronDown, ChevronUp, FileQuestion, List, Play, RotateCcw, Square } from 'lucide-react';
-import type { Problem } from '../../../shared';
-import { useAppData } from '../../../components/AppProvider';
-import type { ProblemTab } from '../../../components/ProblemPanel';
-import Results from '../../../components/Results';
-import TopBar from '../../../components/TopBar';
-import { useRunner } from '../../../lib/useRunner';
-import { APP_NAME } from '../../../lib/theme';
+import type { Problem } from '@/shared';
+import { useAppData } from '@/components/AppProvider';
+import type { ProblemTab } from '@/components/ProblemPanel';
+import Results from '@/components/Results';
+import TopBar from '@/components/TopBar';
+import { useRunner } from '@/client/useRunner';
+import { APP_NAME } from '@/client/theme';
 
-const CodeEditor = dynamic(() => import('../../../components/CodeEditor'), { ssr: false });
-const ProblemPanel = dynamic(() => import('../../../components/ProblemPanel'));
+const CodeEditor = dynamic(() => import('@/components/CodeEditor'), { ssr: false });
+const ProblemPanel = dynamic(() => import('@/components/ProblemPanel'));
 const BORDER = '1px solid var(--mantine-color-dark-4)';
 
 export default function ProblemPage({ params, searchParams }: PageProps<'/problems/[id]'>) {

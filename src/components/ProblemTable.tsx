@@ -2,8 +2,8 @@ import { useRouter } from 'next/navigation';
 import { memo } from 'react';
 import { ActionIcon, Table, Text, UnstyledButton } from '@mantine/core';
 import { Circle, CircleCheck, FileText, Star } from 'lucide-react';
-import type { Problem, ProgressData } from '../shared';
-import { DIFFICULTY_COLORS } from '../lib/theme';
+import type { Problem, ProgressData } from '@/shared';
+import { DIFFICULTY_COLORS } from '@/client/theme';
 import classes from './Practice.module.css';
 
 const ProblemTable = memo(function ProblemTable({
