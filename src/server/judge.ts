@@ -1,10 +1,4 @@
-import {
-  Code,
-  ConnectError,
-  createClient,
-  type CallOptions,
-  type Client,
-} from '@connectrpc/connect';
+import { Code, ConnectError, createClient, type CallOptions, type Client } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
 import { HTTPException } from 'hono/http-exception';
 import type { JobSnapshot, RunResult } from '../shared';

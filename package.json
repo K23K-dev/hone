@@ -4,13 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1 --port 5173",
+    "dev": "npm run web:generate && next dev --hostname 127.0.0.1 --port 5173",
     "start": "next start --hostname 127.0.0.1 --port 5173",
-    "build": "next build",
+    "build": "npm run web:generate && next build",
+    "web:generate": "buf generate judge/judge.proto --template judge/buf.web.yaml",
     "judge:images": "docker build -t cp-practice-python:3 -f judge/sandbox/python.Dockerfile judge/sandbox && docker build -t coding-practice-js:5 -f judge/sandbox/javascript.Dockerfile judge/sandbox",
-    "judge:build-linux": "cross-env GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -C judge -o ../build/judge-linux-amd64 .",
-    "judge:check": "go vet -C judge ./...",
-    "judge:generate": "buf generate judge/judge.proto --template judge/buf.gen.yaml && prettier --write src/server/judge_pb.ts",
+    "judge:build-linux": "npm run judge:generate-go && cross-env GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -C judge -o ../build/judge-linux-amd64 .",
+    "judge:check": "npm run judge:generate-go && go vet -C judge ./...",
+    "judge:generate-go": "buf generate judge/judge.proto --template judge/buf.gen.yaml",
+    "judge:generate": "npm run web:generate && npm run judge:generate-go",
     "format": "prettier --write \"{src,judge}/**/*.{ts,mts,tsx,js,mjs,css}\" next.config.ts package.json tsconfig.json vercel.json && gofmt -w judge",
     "format:check": "prettier --check \"{src,judge}/**/*.{ts,mts,tsx,js,mjs,css}\" next.config.ts package.json tsconfig.json vercel.json",
     "check": "npm run format:check && npm run build"
@@ -38,6 +40,7 @@
     "pg": "^8.23.0",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "swr": "2.5.1",
     "zod": "4.6.5"
   },
   "devDependencies": {
@@ -54,7 +57,7 @@
   },
   "prettier": {
     "singleQuote": true,
-    "printWidth": 100,
+    "printWidth": 120,
     "endOfLine": "lf",
     "embeddedLanguageFormatting": "off"
   },

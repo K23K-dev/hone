@@ -1,65 +1,49 @@
 'use client';
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import { Button, EmptyState, Loader } from '@mantine/core';
+import { useDidUpdate } from '@mantine/hooks';
+import useSWRImmutable from 'swr/immutable';
 import { CircleAlert } from 'lucide-react';
 import { requestJson } from '../lib/api';
 import { APP_NAME } from '../lib/theme';
 import type { Catalog, ProgressData } from '../shared';
 import TopBar from './TopBar';
 
-type AppData = { catalog: Catalog; progress: ProgressData };
-const AppContext = createContext<(AppData & { refreshProgress: () => Promise<void> }) | null>(null);
-const readProgress = () =>
-  requestJson<ProgressData>('/api/progress', { failure: 'Your progress could not be loaded.' });
+type AppData = { catalog: Catalog; progress: ProgressData; refreshProgress: () => void };
+const AppContext = createContext<AppData | null>(null);
+const options = { shouldRetryOnError: false };
 
 export const useAppData = () => useContext(AppContext)!;
 
 export default function AppProvider({ children }: { children: ReactNode }) {
-  const [loaded, setLoaded] = useState<AppData | null>(null);
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  const latestRefresh = useRef(0);
-  const refreshProgress = useCallback(async () => {
-    const request = ++latestRefresh.current;
-    try {
-      const progress = await readProgress();
-      if (request === latestRefresh.current) setLoaded((data) => data && { ...data, progress });
-    } catch {}
-  }, []);
-  useEffect(() => {
-    let active = true;
-    setError('');
-    void (async () => {
-      try {
-        const [catalog, progress] = await Promise.all([
-          requestJson<Catalog>('/api/catalog', {
-            failure: 'The problem catalog is unavailable. Please retry in a moment.',
-          }),
-          readProgress(),
-        ]);
-        if (active) setLoaded({ catalog, progress });
-      } catch (reason) {
-        if (active)
-          setError(reason instanceof Error ? reason.message : 'The database is unavailable.');
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [attempt]);
-  if (loaded)
+  const pathname = usePathname();
+  const catalog = useSWRImmutable<Catalog, Error>(
+    '/api/catalog',
+    (url) => requestJson(url, { failure: 'The problem catalog is unavailable. Please retry in a moment.' }),
+    options,
+  );
+  const progress = useSWRImmutable<ProgressData, Error>(
+    '/api/progress',
+    (url) => requestJson(url, { failure: 'Your progress could not be loaded.' }),
+    options,
+  );
+  const refreshProgress = progress.mutate;
+  useDidUpdate(() => {
+    void refreshProgress();
+  }, [pathname, refreshProgress]);
+
+  if (catalog.data && progress.data)
     return (
-      <AppContext.Provider value={{ ...loaded, refreshProgress }}>{children}</AppContext.Provider>
+      <AppContext value={{ catalog: catalog.data, progress: progress.data, refreshProgress }}>{children}</AppContext>
     );
+
+  const error = catalog.isLoading || progress.isLoading ? undefined : (catalog.error ?? progress.error)?.message;
+  function retry() {
+    void catalog.mutate();
+    void refreshProgress();
+  }
   return (
     <>
       <title>{APP_NAME}</title>
@@ -72,7 +56,7 @@ export default function AppProvider({ children }: { children: ReactNode }) {
           title={error ? 'Practice could not be loaded' : 'Loading your practice…'}
           description={error || undefined}
         >
-          {error && <Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>}
+          {error && <Button onClick={retry}>Retry</Button>}
         </EmptyState>
       </main>
     </>

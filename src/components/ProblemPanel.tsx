@@ -33,12 +33,10 @@ type ProblemPanelProps = {
 const STATUS_LABELS = { accepted: 'Accepted', failed: 'Not accepted', error: 'Run error' };
 
 export default function ProblemPanel({ problem, solved, attempts, initialTab }: ProblemPanelProps) {
-  const [tab, setTab] = useState(initialTab);
   return (
     <Tabs
       classNames={{ tab: classes.tab, tabSection: classes.tabSection }}
-      value={tab}
-      onChange={(value) => value && setTab(value as ProblemTab)}
+      defaultValue={initialTab}
       keepMounted={false}
       aria-label="Problem description"
       flex={1}
@@ -95,9 +93,7 @@ function Question({ problem, solved }: { problem: Problem; solved: boolean }) {
         <Badge variant="light" color={DIFFICULTY_COLORS[problem.difficulty]}>
           {problem.difficulty}
         </Badge>
-        {problem.topic && problem.topic !== problem.language && (
-          <Badge variant="default">{problem.topic}</Badge>
-        )}
+        {problem.topic && problem.topic !== problem.language && <Badge variant="default">{problem.topic}</Badge>}
       </Group>
       <Text style={{ whiteSpace: 'pre-line' }}>{problem.prompt}</Text>
       {problem.examples?.map((example, index) => (
@@ -185,12 +181,7 @@ function SubmissionHistory({ attempts, language }: { attempts: Attempt[]; langua
           onClick={() => setViewing(attempt)}
         />
       ))}
-      <Modal
-        opened={viewing !== null}
-        onClose={() => setViewing(null)}
-        title="Saved submission"
-        size="xl"
-      >
+      <Modal opened={viewing !== null} onClose={() => setViewing(null)} title="Saved submission" size="xl">
         {viewing && (
           <>
             <Text fz="sm" c="dimmed" mb="sm">
@@ -200,11 +191,7 @@ function SubmissionHistory({ attempts, language }: { attempts: Attempt[]; langua
               <CodeEditor code={viewing.code} language={language} readOnly />
             </Paper>
             <Group justify="flex-end" mt="md">
-              <Button
-                variant="default"
-                leftSection={<ArrowLeft size={15} />}
-                onClick={() => setViewing(null)}
-              >
+              <Button variant="default" leftSection={<ArrowLeft size={15} />} onClick={() => setViewing(null)}>
                 Back to editor
               </Button>
             </Group>

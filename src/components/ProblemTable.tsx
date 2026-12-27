@@ -1,3 +1,4 @@
+import { useRouter } from 'next/navigation';
 import { memo } from 'react';
 import { ActionIcon, Table, Text, UnstyledButton } from '@mantine/core';
 import { Circle, CircleCheck, FileText, Star } from 'lucide-react';
@@ -10,16 +11,15 @@ const ProblemTable = memo(function ProblemTable({
   label,
   progress,
   starred,
-  onSelect,
   onStar,
 }: {
   items: Problem[];
   label: string;
   progress: ProgressData;
   starred: string[];
-  onSelect: (problem: Problem, tab?: 'question' | 'solution') => void;
   onStar: (id: string, value: boolean) => void;
 }) {
+  const router = useRouter();
   const stars = new Set(starred);
   return (
     <Table highlightOnHover aria-label={label} className={classes.table}>
@@ -34,6 +34,7 @@ const ProblemTable = memo(function ProblemTable({
       </Table.Thead>
       <Table.Tbody>
         {items.map((problem) => {
+          const path = '/problems/' + encodeURIComponent(problem.id);
           const solved = Boolean(progress[problem.id]?.solved);
           const isStarred = stars.has(problem.id);
           return (
@@ -42,7 +43,7 @@ const ProblemTable = memo(function ProblemTable({
               style={{ cursor: 'pointer' }}
               onClick={(event) => {
                 if (event.target instanceof Element && event.target.closest('button')) return;
-                onSelect(problem);
+                router.push(path);
               }}
             >
               <Table.Td>
@@ -64,11 +65,7 @@ const ProblemTable = memo(function ProblemTable({
                 </ActionIcon>
               </Table.Td>
               <Table.Td>
-                <UnstyledButton
-                  fw={600}
-                  onClick={() => onSelect(problem)}
-                  className={classes.problem}
-                >
+                <UnstyledButton fw={600} onClick={() => router.push(path)} className={classes.problem}>
                   {problem.title}
                 </UnstyledButton>
                 <Text hiddenFrom="xs" fz="xs" c={DIFFICULTY_COLORS[problem.difficulty]}>
@@ -85,7 +82,7 @@ const ProblemTable = memo(function ProblemTable({
                   variant="subtle"
                   color="gray"
                   aria-label={`View solution for ${problem.title}`}
-                  onClick={() => onSelect(problem, 'solution')}
+                  onClick={() => router.push(path + '?tab=solution')}
                 >
                   <FileText size={17} />
                 </ActionIcon>

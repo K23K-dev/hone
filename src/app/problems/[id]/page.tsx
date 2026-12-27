@@ -16,16 +16,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import {
-  ArrowUp,
-  ChevronDown,
-  ChevronUp,
-  FileQuestion,
-  List,
-  Play,
-  RotateCcw,
-  Square,
-} from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronUp, FileQuestion, List, Play, RotateCcw, Square } from 'lucide-react';
 import type { Problem } from '../../../shared';
 import { useAppData } from '../../../components/AppProvider';
 import type { ProblemTab } from '../../../components/ProblemPanel';
@@ -38,13 +29,7 @@ const CodeEditor = dynamic(() => import('../../../components/CodeEditor'), { ssr
 const ProblemPanel = dynamic(() => import('../../../components/ProblemPanel'));
 const BORDER = '1px solid var(--mantine-color-dark-4)';
 
-export default function ProblemPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string }>;
-}) {
+export default function ProblemPage({ params, searchParams }: PageProps<'/problems/[id]'>) {
   const { id } = use(params);
   const initialTab = use(searchParams).tab === 'solution' ? 'solution' : 'question';
   const { catalog } = useAppData();
@@ -75,18 +60,9 @@ function ProblemView({ problem, initialTab }: { problem: Problem; initialTab: Pr
   const [mobilePane, setMobilePane] = useState('problem');
   const attempts = saved?.attempts ?? [];
   const code = draft ?? attempts.at(-1)?.code ?? problem.starterCode;
-  const {
-    execution,
-    running,
-    stopping,
-    notice,
-    setNotice,
-    consoleOpen,
-    setConsoleOpen,
-    execute,
-    cancel,
-    clearResult,
-  } = useRunner(refreshProgress, problem, code, () => setMobilePane('code'));
+  const runner = useRunner(refreshProgress, problem, code, () => setMobilePane('code'));
+  const { execution, running, notice, setNotice, consoleOpen } = runner;
+  const stopping = runner.stopping || execution?.jobState === 'canceling';
 
   const updateDraft = useCallback(
     (next: string) => {
@@ -102,7 +78,7 @@ function ProblemView({ problem, initialTab }: { problem: Problem; initialTab: Pr
   function resetDraft() {
     updateDraft(problem.starterCode);
     setShowReset(false);
-    clearResult();
+    runner.clearResult();
   }
   const pane = (name: string) => ({ base: mobilePane === name ? 'flex' : 'none', sm: 'flex' });
 
@@ -135,12 +111,7 @@ function ProblemView({ problem, initialTab }: { problem: Problem; initialTab: Pr
       />
       <Box component="main" flex={1} mih={0} display="flex">
         <Box flex={1} miw={0} display={pane('problem')} style={{ borderRight: BORDER }}>
-          <ProblemPanel
-            problem={problem}
-            solved={Boolean(saved?.solved)}
-            attempts={attempts}
-            initialTab={initialTab}
-          />
+          <ProblemPanel problem={problem} solved={Boolean(saved?.solved)} attempts={attempts} initialTab={initialTab} />
         </Box>
         <Box
           component="section"
@@ -203,13 +174,7 @@ function ProblemView({ problem, initialTab }: { problem: Problem; initialTab: Pr
               />
             </Paper>
           )}
-          <Group
-            justify="space-between"
-            px={{ base: 'xs', xs: 'md' }}
-            gap="xs"
-            py="xs"
-            style={{ borderTop: BORDER }}
-          >
+          <Group justify="space-between" px={{ base: 'xs', xs: 'md' }} gap="xs" py="xs" style={{ borderTop: BORDER }}>
             <Button
               variant="subtle"
               color="gray"
@@ -217,7 +182,7 @@ function ProblemView({ problem, initialTab }: { problem: Problem; initialTab: Pr
               rightSection={consoleOpen ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
               aria-label="Console"
               aria-expanded={consoleOpen}
-              onClick={() => setConsoleOpen((value) => !value)}
+              onClick={() => runner.setConsoleOpen((value) => !value)}
             >
               Console
             </Button>
@@ -226,25 +191,22 @@ function ProblemView({ problem, initialTab }: { problem: Problem; initialTab: Pr
                 <Button
                   color="red"
                   leftSection={<Square size={14} />}
-                  onClick={() => void cancel()}
-                  disabled={stopping || execution?.jobState === 'canceling'}
+                  onClick={() => runner.cancel()}
+                  disabled={stopping}
                 >
-                  {stopping || execution?.jobState === 'canceling' ? 'Stopping…' : 'Stop'}
+                  {stopping ? 'Stopping…' : 'Stop'}
                 </Button>
               ) : (
                 <>
                   <Button
                     variant="default"
                     leftSection={<Play size={14} />}
-                    onClick={() => void execute('example')}
+                    onClick={() => void runner.execute('example')}
                     aria-label="Run example"
                   >
                     Run
                   </Button>
-                  <Button
-                    leftSection={<ArrowUp size={16} />}
-                    onClick={() => void execute('submit')}
-                  >
+                  <Button leftSection={<ArrowUp size={16} />} onClick={() => void runner.execute('submit')}>
                     Submit
                   </Button>
                 </>
@@ -255,8 +217,7 @@ function ProblemView({ problem, initialTab }: { problem: Problem; initialTab: Pr
       </Box>
       <Modal opened={showReset} onClose={() => setShowReset(false)} title="Reset this solution?">
         <Text fz="sm">
-          This replaces your current draft with the starter code. Your past submissions and solved
-          status will stay.
+          This replaces your current draft with the starter code. Your past submissions and solved status will stay.
         </Text>
         <Group justify="flex-end" mt="lg">
           <Button variant="default" onClick={() => setShowReset(false)}>

@@ -1,10 +1,8 @@
 'use client';
 
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { useLocalStorage } from '@mantine/hooks';
-import { useRouter } from 'next/navigation';
 import { Accordion, Container, Flex, Group, Progress, Stack, Text, Title } from '@mantine/core';
-import type { Problem } from '../shared';
 import { APP_NAME } from '../lib/theme';
 import { useAppData } from '../components/AppProvider';
 import ProblemTable from '../components/ProblemTable';
@@ -14,31 +12,15 @@ import classes from '../components/Practice.module.css';
 
 const MemoizedProgressSidebar = memo(ProgressSidebar);
 
-let openDecks = new Set<string>();
+let openDecks: string[] = [];
 
 export default function ProblemListPage() {
-  const { catalog, progress, refreshProgress } = useAppData();
+  const { catalog, progress } = useAppData();
   const [stars, setStars] = useLocalStorage<string[]>({
     key: 'stars',
     defaultValue: [],
     getInitialValueInEffect: false,
   });
-  const router = useRouter();
-  const [expanded, setExpanded] = useState(openDecks);
-  useEffect(() => {
-    openDecks = expanded;
-  }, [expanded]);
-  useEffect(() => {
-    void refreshProgress();
-  }, [refreshProgress]);
-  const onSelect = useCallback(
-    (problem: Problem, tab: 'question' | 'solution' = 'question') => {
-      router.push(
-        `/problems/${encodeURIComponent(problem.id)}${tab === 'solution' ? '?tab=solution' : ''}`,
-      );
-    },
-    [router],
-  );
   const onStar = useCallback(
     (id: string, starred: boolean) => {
       setStars((current) => current.filter((star) => star !== id).concat(starred ? [id] : []));
@@ -80,8 +62,10 @@ export default function ProblemListPage() {
             <Accordion
               multiple
               variant="separated"
-              value={[...expanded]}
-              onChange={(value) => setExpanded(new Set(value))}
+              defaultValue={openDecks}
+              onChange={(value) => {
+                openDecks = value;
+              }}
             >
               {groups.map((group) => (
                 <Accordion.Item key={group.id} value={group.id}>
@@ -90,11 +74,7 @@ export default function ProblemListPage() {
                       <Text fw={600} flex={1}>
                         {group.name}
                       </Text>
-                      <Text
-                        fz="sm"
-                        c="dimmed"
-                        aria-label={`${group.solved} of ${group.items.length} solved`}
-                      >
+                      <Text fz="sm" c="dimmed" aria-label={`${group.solved} of ${group.items.length} solved`}>
                         {group.solved}/{group.items.length}
                       </Text>
                       <Progress
@@ -111,7 +91,6 @@ export default function ProblemListPage() {
                       label={`${group.name} problems`}
                       progress={progress}
                       starred={stars}
-                      onSelect={onSelect}
                       onStar={onStar}
                     />
                   </Accordion.Panel>

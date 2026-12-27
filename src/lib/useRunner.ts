@@ -35,12 +35,7 @@ async function send(body: object, action: Action): Promise<JobSnapshot> {
   }
 }
 
-export function useRunner(
-  refreshProgress: () => Promise<void>,
-  problem: Problem,
-  code: string,
-  onStart: () => void,
-) {
+export function useRunner(refreshProgress: () => void, problem: Problem, code: string, onStart: () => void) {
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [execution, setExecution] = useState<Execution | null>(null);
   const [running, setRunning] = useState(false);
@@ -49,12 +44,11 @@ export function useRunner(
   const active = useRef<Action | null>(null);
 
   useEffect(() => {
-    void refreshProgress();
     return () => {
       active.current?.controller.abort();
       active.current = null;
     };
-  }, [refreshProgress]);
+  }, []);
 
   async function submit(action: Action) {
     const submissionId = crypto.randomUUID();
@@ -89,14 +83,10 @@ export function useRunner(
           });
         } catch {
           if (!job)
-            throw new Error(
-              'Could not confirm whether the submission was stopped. Check Submissions for its result.',
-            );
+            throw new Error('Could not confirm whether the submission was stopped. Check Submissions for its result.');
           if (!signal.aborted) {
             setStopping(false);
-            setNotice(
-              'Stop could not be confirmed. Checking submission status. You can try Stop again.',
-            );
+            setNotice('Stop could not be confirmed. Checking submission status. You can try Stop again.');
           }
         }
         action.stop = new AbortController();
@@ -113,8 +103,7 @@ export function useRunner(
       } catch (error) {
         if (action.stop.signal.aborted) continue;
         if (signal.aborted) throw error;
-        if (++failures > 5)
-          throw new Error('Submission status is unavailable. Check Submissions for its result.');
+        if (++failures > 5) throw new Error('Submission status is unavailable. Check Submissions for its result.');
       }
     }
   }
@@ -142,7 +131,7 @@ export function useRunner(
       const job = await submit(action);
       if (signal.aborted) return;
       setNotice('');
-      void refreshProgress();
+      refreshProgress();
       const result = job.result;
       if (result && !result.error && result.cases.every((test) => test.passed && !test.error))
         void confetti({

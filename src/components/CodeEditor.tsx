@@ -7,12 +7,7 @@ import { indentUnit } from '@codemirror/language';
 import { useMemo } from 'react';
 import { EditorState, Prec, type Extension } from '@codemirror/state';
 import { MAX_CODE_CHARACTERS } from '../shared';
-import {
-  acceptCompletion,
-  closeCompletion,
-  completionKeymap,
-  autocompletion,
-} from '@codemirror/autocomplete';
+import { acceptCompletion, closeCompletion, completionKeymap, autocompletion } from '@codemirror/autocomplete';
 
 const editorTheme = vscodeDarkInit({
   settings: {

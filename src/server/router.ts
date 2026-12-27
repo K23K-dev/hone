@@ -30,9 +30,7 @@ router.post('/run', async (c) => {
     ? c.json(await judge.submit(input), 202)
     : c.json(await judge.run(input, c.req.raw.signal));
 });
-router.get('/jobs/:id', async (c) =>
-  c.json(await judge.getJob(c.req.param('id'), c.req.raw.signal)),
-);
+router.get('/jobs/:id', async (c) => c.json(await judge.getJob(c.req.param('id'), c.req.raw.signal)));
 router.post('/jobs/:id/cancel', async (c) => c.json(await judge.cancelJob(c.req.param('id'))));
 
 router.onError((error, c) => {

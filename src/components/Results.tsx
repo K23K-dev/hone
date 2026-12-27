@@ -106,11 +106,7 @@ export default function Results({
           <CircleAlert size={20} color="var(--mantine-color-red-5)" />
         )}
         <Text fw={700} fz="lg" c={success ? 'teal' : 'red'}>
-          {success
-            ? execution.mode === 'submit'
-              ? 'Accepted'
-              : 'Example passed'
-            : 'Not quite yet'}
+          {success ? (execution.mode === 'submit' ? 'Accepted' : 'Example passed') : 'Not quite yet'}
         </Text>
         <Text fz="sm" c="dimmed">
           {passed} / {result.cases.length} cases passed

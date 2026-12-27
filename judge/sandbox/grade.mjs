@@ -41,11 +41,9 @@ async function compile(code, spec) {
         setup(builder) {
           builder.onResolve({ filter: /.*/ }, (args) => {
             if (!args.importer.includes('candidate.')) return;
-            if (Object.hasOwn(fixtureExports, args.path))
-              return { path: args.path, namespace: 'fixture' };
+            if (Object.hasOwn(fixtureExports, args.path)) return { path: args.path, namespace: 'fixture' };
             if (args.path === 'axios') return { path: 'axios', namespace: 'fixture' };
-            if (args.path === 'express')
-              return { path: require.resolve('express'), external: true };
+            if (args.path === 'express') return { path: require.resolve('express'), external: true };
             return {
               errors: [
                 {
@@ -74,12 +72,9 @@ async function gradeSubmission(request) {
   const started = performance.now();
   let stdout = '',
     failure;
-  const append = (text) => {
-    if (stdout.length < MAX_OUTPUT) stdout += bounded(text, MAX_OUTPUT - stdout.length);
-  };
   const capture = new Writable({
     write(chunk, _encoding, done) {
-      append(String(chunk));
+      if (stdout.length < MAX_OUTPUT) stdout += bounded(chunk, MAX_OUTPUT - stdout.length);
       done();
     },
   });
@@ -99,21 +94,13 @@ async function gradeSubmission(request) {
       try {
         const path = `/work/candidate-${index}.mjs`;
         await writeFile(path, compiled, { flag: 'wx', mode: 0o600 });
-        Object.assign(
-          result,
-          await gradeCase(
-            spec,
-            test,
-            async () => (await import(pathToFileURL(path).href)).__candidate,
-          ),
-        );
+        await gradeCase(spec, test, path);
+        result.passed = true;
+        result.actual = 'All behavioral checks passed.';
       } catch (error) {
-        Object.assign(result, {
-          passed: false,
-          error: errorText(error),
-        });
+        result.passed = false;
+        result.error = errorText(error);
       }
-      if (typeof result.actual === 'string') result.actual = bounded(result.actual);
       results.push(result);
     }
   } catch (error) {
@@ -121,7 +108,7 @@ async function gradeSubmission(request) {
   }
   return {
     cases: results,
-    stdout: bounded(stdout, MAX_OUTPUT),
+    stdout,
     durationMs: Math.round(performance.now() - started),
     ...(failure !== undefined && { error: failure }),
   };
@@ -195,7 +182,7 @@ const helpers = { assert, express, request, response, deferred, deadline };
 const specFunction = (source) =>
   new Function(...Object.keys(helpers), `return (${source});`)(...Object.values(helpers));
 
-async function gradeCase(spec, test, load) {
+async function gradeCase(spec, test, path) {
   const calls = [];
   const context = {
     variant: test.variant,
@@ -211,11 +198,10 @@ async function gradeCase(spec, test, load) {
   if (spec.fixtures) specFunction(spec.fixtures)(context);
   globalThis.__fixtures = context.fixtures;
   try {
-    const candidate = await load();
+    const { __candidate: candidate } = await import(pathToFileURL(path).href);
     assert.equal(typeof candidate, 'function', 'The requested function must exist.');
     if (!spec.check) throw new Error('No backend behavioral check exists.');
     await specFunction(spec.check)({ ...context, candidate });
-    return { passed: true, actual: 'All behavioral checks passed.' };
   } finally {
     await context.database?.actualPool.end();
   }

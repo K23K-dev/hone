@@ -28,8 +28,8 @@ Problems, grading cases, and submissions live in Neon; drafts and stars stay in 
 - `src/app/`: Next.js pages: `page.tsx` is the problem list (`/`), and
   `problems/[id]/page.tsx` is a problem. `api/[...path]/route.ts` hands every `/api` request to
   `server/router.ts`.
-- `src/components/`: React components built with Mantine. `AppProvider.tsx` loads the catalog
-  and keeps solved problems and submission history up to date.
+- `src/components/`: React components built with Mantine. `AppProvider.tsx` uses SWR to cache
+  the catalog and refresh progress on navigation and after submissions.
 - `src/lib/`: `api.ts` fetches data, `useRunner.ts` handles Run, Submit, and Stop, and
   `theme.ts` defines the Mantine theme.
 - `src/shared.ts`: the types both sides use.
@@ -44,8 +44,8 @@ Problems, grading cases, and submissions live in Neon; drafts and stars stay in 
   - `queue.go`: the two execution slots, the claim loop for queued submissions, and grading.
   - `db.go`: all the SQL.
   - `sandbox.go`: runs each grading in a fresh, locked-down Docker container.
-  - `judge.proto`: the gRPC contract. `npm run judge:generate` rebuilds `judge.pb.go`,
-    `judge.connect.go`, and `src/server/judge_pb.ts` from it, as set in `buf.gen.yaml`.
+  - `judge.proto`: the gRPC contract. Buf generates the TypeScript client types with
+    `buf.web.yaml` and the Go bindings with `buf.gen.yaml`. Git ignores the generated files.
   - `sandbox/`: the two grader images (`python.Dockerfile` with `grade.py`,
     `javascript.Dockerfile` with `grade.mjs`).
   - `deploy/`: the VM's systemd unit and Caddyfile.
@@ -71,9 +71,13 @@ Open [localhost:5173](http://127.0.0.1:5173). For a built version, run
 Both websites use the same Go judge, on its VM (see [Judge VM](#judge-vm)). Submissions
 live in Neon and save history and progress together.
 
-Run `npm run check` and `npm run judge:check` to verify changes. The judge commands need
-Go 1.27+ on your PATH (on Windows, `winget install GoLang.Go`). `npm run judge:images`
-rebuilds the Docker grading images, and `npm run judge:build-linux` builds the judge for the VM.
+`npm run dev` and `npm run build` generate `src/server/judge_pb.ts` before starting Next.js.
+Run `npm run check` to check formatting and build the website. The web build needs only Node.js.
+
+`npm run judge:check` and `npm run judge:build-linux` generate `judge.pb.go` and
+`judge.connect.go` before running Go vet or building the VM binary. These commands require
+Go 1.27+ on your PATH. Run `npm run judge:generate` to refresh both languages after editing
+`judge/judge.proto`. Run `npm run judge:images` to rebuild the Docker grading images.
 
 ## Vercel
 

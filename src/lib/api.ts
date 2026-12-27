@@ -34,10 +34,7 @@ export async function requestJson<T>(
     }),
   });
   if (response.status === 401 || response.status === 403)
-    throw new ApiError(
-      'Sign in with an account that can access this app, then reload.',
-      response.status,
-    );
+    throw new ApiError('Sign in with an account that can access this app, then reload.', response.status);
   if (!response.headers.get('content-type')?.includes('application/json'))
     throw new Error('The practice API is unavailable. Please retry.');
   const value: unknown = await response.json();

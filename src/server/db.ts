@@ -7,8 +7,7 @@ let pool: Pool | undefined;
 function database() {
   if (pool) return pool;
   const connectionString = process.env.POSTGRES_URL?.trim();
-  if (!connectionString)
-    throw new Error('POSTGRES_URL is required. Add your Neon connection string to .env.');
+  if (!connectionString) throw new Error('POSTGRES_URL is required. Add your Neon connection string to .env.');
   pool = new Pool({
     connectionString,
     max: 4,

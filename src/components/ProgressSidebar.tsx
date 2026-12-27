@@ -3,13 +3,7 @@ import { BarChart3 } from 'lucide-react';
 import type { Problem, ProgressData } from '../shared';
 import { DIFFICULTIES, DIFFICULTY_COLORS } from '../lib/theme';
 
-export default function ProgressSidebar({
-  problems,
-  progress,
-}: {
-  problems: Problem[];
-  progress: ProgressData;
-}) {
+export default function ProgressSidebar({ problems, progress }: { problems: Problem[]; progress: ProgressData }) {
   const totals = DIFFICULTIES.map((difficulty) => {
     const items = problems.filter((item) => item.difficulty === difficulty);
     return {
