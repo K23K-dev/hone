@@ -10,6 +10,7 @@ import traceback
 import types
 
 SOLUTION_FILE = 'solution.py'
+SCIENTIFIC_PREFIXES = ('numpy-', 'pandas-', 'ml-', 'dl-', 'llm-')
 ENTRY_POINT_ERROR = 'Define a callable method named Solution.{0}, or a standalone function named {0}.'
 
 
@@ -112,6 +113,13 @@ def entry_point(owner, name, message=ENTRY_POINT_ERROR):
     return function
 
 
+def assertion_from_solution(error):
+    for frame, _ in traceback.walk_tb(error.__traceback__):
+        if frame.f_code.co_filename == SOLUTION_FILE:
+            return True
+    return False
+
+
 def check_behavior(module, case, scientific):
     scope = {'solution': module, 'exact': exact}
     if scientific:
@@ -119,10 +127,16 @@ def check_behavior(module, case, scientific):
     try:
         exec(compile(case['code'], 'behavior_test.py', 'exec'), scope)
     except AssertionError as error:
-        if any(frame.f_code.co_filename == SOLUTION_FILE for frame, _ in traceback.walk_tb(error.__traceback__)):
+        if assertion_from_solution(error):
             raise
         return False, str(error) or 'Behavior check did not pass'
     return True, repr(scope.get('actual', 'Behavior checks passed'))
+
+
+def has_independent_rows(rows):
+    if type(rows) is not list or any(type(row) is not list for row in rows):
+        return False
+    return len({id(row) for row in rows}) == len(rows)
 
 
 def grade_python_case(code, case, scientific):
@@ -137,10 +151,8 @@ def grade_python_case(code, case, scientific):
         return False, repr(actual)
     if original is not None and not exact(args, original):
         return False, 'Input arguments were modified'
-    if case.get('independentRows'):
-        independent = type(actual) is list and all(type(row) is list for row in actual)
-        if not independent or len({id(row) for row in actual}) != len(actual):
-            return False, 'Rows share the same list'
+    if case.get('independentRows') and not has_independent_rows(actual):
+        return False, 'Rows share the same list'
     return True, repr(actual)
 
 
@@ -148,7 +160,7 @@ def grade_submission(job):
     started = time.perf_counter()
     spec = job['spec']
     code = job['code']
-    scientific = job['problemId'].startswith(('numpy-', 'pandas-', 'ml-', 'dl-', 'llm-'))
+    scientific = job['problemId'].startswith(SCIENTIFIC_PREFIXES)
     cases = spec['cases'] if job['mode'] == 'submit' else spec['cases'][:1]
     output = BoundedOutput()
     results = []

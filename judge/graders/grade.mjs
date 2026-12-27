@@ -20,6 +20,23 @@ const fixtureModules = {
   axios: 'export default globalThis.__fixtures.axios;',
 };
 
+const scaffoldDependencies = {
+  name: 'scaffold-dependencies',
+  setup(builder) {
+    builder.onResolve({ filter: /.*/ }, ({ path, importer }) => {
+      if (!importer.includes('candidate.')) return;
+      if (Object.hasOwn(fixtureModules, path)) return { path, namespace: 'fixture' };
+      if (path === 'express') return { path: import.meta.resolve('express'), external: true };
+      const text = `Import ${JSON.stringify(path)} is not provided in this exercise sandbox.`;
+      return { errors: [{ text }] };
+    });
+
+    builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => {
+      return { contents: fixtureModules[path] };
+    });
+  },
+};
+
 async function compile(code, spec) {
   const result = await build({
     stdin: {
@@ -35,29 +52,15 @@ async function compile(code, spec) {
     target: 'node22',
     logLevel: 'silent',
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [
-      {
-        name: 'scaffold-dependencies',
-        setup(builder) {
-          builder.onResolve({ filter: /.*/ }, ({ path, importer }) => {
-            if (!importer.includes('candidate.')) return;
-            if (Object.hasOwn(fixtureModules, path)) return { path, namespace: 'fixture' };
-            if (path === 'express') return { path: import.meta.resolve('express'), external: true };
-            const text = `Import ${JSON.stringify(path)} is not provided in this exercise sandbox.`;
-            return { errors: [{ text }] };
-          });
-          builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents: fixtureModules[path] }));
-        },
-      },
-    ],
+    plugins: [scaffoldDependencies],
   });
   return result.outputFiles[0].text;
 }
 
 async function gradeSubmission({ spec, code, mode }) {
   const started = performance.now();
-  let stdout = '',
-    failure;
+  let stdout = '';
+  let failure;
   const capture = new Writable({
     write(chunk, _encoding, done) {
       if (stdout.length < MAX_OUTPUT) stdout += bounded(chunk, MAX_OUTPUT - stdout.length);
@@ -147,8 +150,11 @@ async function fixtureDatabase() {
 
 const deferred = () => Promise.withResolvers();
 const helpers = { assert, express, request, response, deferred, deadline };
-const specFunction = (source) =>
-  new Function(...Object.keys(helpers), `return (${source});`)(...Object.values(helpers));
+
+function loadSpecFunction(source) {
+  const createFunction = new Function(...Object.keys(helpers), `return (${source});`);
+  return createFunction(...Object.values(helpers));
+}
 
 async function checkBehavior(check, context) {
   try {
@@ -174,12 +180,16 @@ async function gradeCase(spec, test, url) {
     context.fixtures.pool = context.database.pool;
   }
   try {
-    if (spec.fixtures) await specFunction(spec.fixtures)(context);
+    if (spec.fixtures) {
+      const setupFixtures = loadSpecFunction(spec.fixtures);
+      await setupFixtures(context);
+    }
     globalThis.__fixtures = context.fixtures;
     const { __candidate: candidate } = await import(url.href);
     if (typeof candidate !== 'function') throw new TypeError('The requested function must exist.');
     if (!spec.check) throw new Error('No backend behavioral check exists.');
-    return await checkBehavior(specFunction(spec.check), { ...context, candidate });
+    const check = loadSpecFunction(spec.check);
+    return await checkBehavior(check, { ...context, candidate });
   } finally {
     delete globalThis.__fixtures;
     await context.database?.actualPool.end();

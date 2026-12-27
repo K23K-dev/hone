@@ -4,9 +4,7 @@
 .vercel/
 node_modules/
 build
-/judge/*
-!/judge/judge.proto
-!/judge/buf.web.yaml
+/judge/
 /src/server/judge_pb.ts
 .next
 *.tsbuildinfo

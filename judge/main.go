@@ -67,13 +67,13 @@ func serve(ctx context.Context) error {
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       75 * time.Second,
 	}
-	served := make(chan error, 1)
-	go func() { served <- server.Serve(listener) }()
+	serveError := make(chan error, 1)
+	go func() { serveError <- server.Serve(listener) }()
 	log.Printf("Judge listening on %s.", judgeAddress)
 
 	select {
 	case <-ctx.Done():
-	case err = <-served:
+	case err = <-serveError:
 	}
 	queue.drain(5 * time.Second)
 	shutdown, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -108,7 +108,8 @@ func (q *jobQueue) Run(ctx context.Context, request *RunRequest) (*RunResult, er
 	defer q.release()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	defer context.AfterFunc(q.ctx, cancel)()
+	stopWatchingShutdown := context.AfterFunc(q.ctx, cancel)
+	defer stopWatchingShutdown()
 	result, _, err := q.grade(ctx, request.ProblemId, request.Code, "example")
 	return result, rpcError(err)
 }

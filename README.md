@@ -10,7 +10,7 @@ Problems, grading cases, and submissions live in Neon; drafts and stars stay in 
   case. Drafts and stars save in the browser, and only an accepted submission marks a problem
   solved. The graders live in `judge/graders/`: `grade.py` for Python, and `grade.mjs` for
   Express code, tested against an in-memory Postgres.
-- **Execution service.** The website calls the Go judge over gRPC (`judge/judge.proto`,
+- **Execution service.** The website calls the Go judge over gRPC (`proto/judge.proto`,
   `judge/main.go`). Every grading runs in a fresh Docker container with no network, a read-only
   filesystem, no capabilities, 1 GiB of memory, 2 CPUs, and 256 processes. After 20 seconds
   the judge kills and removes it (`judge/sandbox.go`). Stop cancels a queued or running
@@ -40,14 +40,16 @@ TypeScript imports use `@/` for `src/` and `./` for files in the same directory.
     error responses.
   - `db.ts`: the database pool and all the SQL.
   - `judge.ts`: the Go judge's gRPC client. `judge_pb.ts` is generated from `judge.proto`.
+- `proto/` holds the RPC contract shared by the website and the Go judge.
+  - `judge.proto` defines the service and its messages.
+  - `buf.web.yaml` and `buf.go.yaml` generate the TypeScript and Go bindings separately.
 - `judge/`: the Go gRPC judge.
   - `main.go`: starts the judge and answers its four gRPC calls (Run, Submit, GetJob,
     CancelJob).
-  - `queue.go`: the two execution slots, the claim loop for queued submissions, and grading.
-  - `db.go`: all the SQL.
+  - `queue.go` manages execution slots, claims, cancellation and retry decisions.
+  - `grading.go` checks grading configurations, runs the grader and determines the verdict.
+  - `db.go` stores jobs, results and submission history in Postgres.
   - `sandbox.go`: runs each grading in a fresh, locked-down Docker container.
-  - `judge.proto`: the gRPC contract. Buf generates the TypeScript client types with
-    `buf.web.yaml` and the Go bindings with `buf.go.yaml`. Git ignores the generated files.
   - `graders/`: the two grader images (`python.Dockerfile` with `grade.py`,
     `javascript.Dockerfile` with `grade.mjs`).
   - `deploy/`: the VM's systemd unit and Caddyfile.
@@ -79,7 +81,7 @@ Run `npm run check` to check formatting and build the website. The web build nee
 `npm run judge:check` and `npm run judge:build-linux` generate `judge.pb.go` and
 `judge.connect.go` before running Go vet or building the VM binary. These commands require
 Go 1.27+ on your PATH. Run `npm run judge:generate` to refresh both languages after editing
-`judge/judge.proto`. Run `npm run judge:images` to rebuild the Docker grading images.
+`proto/judge.proto`. Run `npm run judge:images` to rebuild the Docker grading images.
 
 ## Vercel
 

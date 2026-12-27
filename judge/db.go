@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -99,7 +97,7 @@ func (s *jobStore) claim(ctx context.Context) (*claimedJob, error) {
 	return job, nil
 }
 
-func (s *jobStore) finish(ctx context.Context, job *claimedJob, state string, result *RunResult, total int, failure string) error {
+func (s *jobStore) finish(ctx context.Context, job *claimedJob, outcome jobOutcome) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var current string
 		err := tx.QueryRow(ctx, `SELECT state FROM jobs WHERE id = $1 AND owner_token = $2 FOR UPDATE`,
@@ -111,47 +109,26 @@ func (s *jobStore) finish(ctx context.Context, job *claimedJob, state string, re
 			return err
 		}
 		if current == "canceling" {
-			state, result, failure = "canceled", nil, ""
+			outcome = jobOutcome{state: "canceled"}
 		}
 		var encoded []byte
-		if result != nil {
-			if encoded, err = protojson.Marshal(result); err != nil {
+		if outcome.result != nil {
+			if encoded, err = protojson.Marshal(outcome.result); err != nil {
 				return err
 			}
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE jobs SET state = $2, result = $3, error = NULLIF($4, ''), owner_token = NULL, lease_until = NULL
-			WHERE id = $1`, job.id, state, encoded, failure); err != nil {
+			WHERE id = $1`, job.id, outcome.state, encoded, outcome.failure); err != nil {
 			return err
 		}
-		if state != "completed" {
+		if outcome.state != "completed" {
 			return nil
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO submissions (id, problem_id, attempt) VALUES ($1, $2, $3)`,
-			"judge:"+job.id, job.problemID, attempt(job, result, total))
+			"judge:"+job.id, job.problemID, encodeAttempt(job, outcome.result, outcome.total))
 		return err
 	})
-}
-
-func attempt(job *claimedJob, result *RunResult, total int) []byte {
-	passed, errored := 0, result.GetError() != ""
-	for _, test := range result.Cases {
-		if test.GetPassed() {
-			passed++
-		}
-		errored = errored || test.GetError() != ""
-	}
-	status := "failed"
-	if errored {
-		status = "error"
-	} else if total > 0 && passed == total {
-		status = "accepted"
-	}
-	data, _ := json.Marshal(map[string]any{
-		"id": "judge:" + job.id, "at": time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
-		"code": job.code, "passed": passed, "total": total, "status": status,
-	})
-	return data
 }
 
 func (s *jobStore) cancel(ctx context.Context, id string) (*JobSnapshot, error) {

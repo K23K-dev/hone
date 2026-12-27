@@ -33,7 +33,7 @@ func TestAttemptStatus(t *testing.T) {
 		{"accepted", 1, []*CaseResult{{Passed: &ok}}},
 	} {
 		var saved struct{ Status string }
-		data := attempt(&claimedJob{}, &RunResult{Cases: test.cases}, test.total)
+		data := encodeAttempt(&claimedJob{}, &RunResult{Cases: test.cases}, test.total)
 		if err := json.Unmarshal(data, &saved); err != nil {
 			t.Fatal(err)
 		}
