@@ -10,7 +10,7 @@ import request from 'supertest';
 
 const MAX_OUTPUT = 16 * 1024;
 const bounded = (value, limit = 4000) => String(value).slice(0, limit);
-const errorText = (error) => bounded(error?.message ?? error);
+const errorText = (error, fallback = 'Runtime error') => bounded(error?.message ?? error) || fallback;
 const namedExports = (...names) =>
   names.map((name) => `export const ${name} = globalThis.__fixtures.${name};`).join('\n');
 const fixtureModules = {
@@ -112,19 +112,35 @@ function response() {
     },
   };
 }
-const deadline = (promise) =>
-  Promise.race([
-    promise,
-    new Promise((_, reject) => {
-      setTimeout(() => reject(new Error('Operation did not complete.')), 1500).unref();
-    }),
-  ]);
+
+function deadline(promise) {
+  const timeout = new Promise((_, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error('Operation did not complete.'));
+    }, 1500);
+
+    timer.unref();
+  });
+
+  return Promise.race([promise, timeout]);
+}
 
 async function fixtureDatabase() {
   const db = newDb();
-  db.public.none(
-    'CREATE TABLE products (id serial PRIMARY KEY, name text NOT NULL, price float NOT NULL, created_at timestamp NOT NULL DEFAULT now()); CREATE TABLE users (id serial PRIMARY KEY, email text UNIQUE NOT NULL, password_hash text NOT NULL);',
-  );
+  db.public.none(`
+    CREATE TABLE products (
+      id serial PRIMARY KEY,
+      name text NOT NULL,
+      price float NOT NULL,
+      created_at timestamp NOT NULL DEFAULT now()
+    );
+
+    CREATE TABLE users (
+      id serial PRIMARY KEY,
+      email text UNIQUE NOT NULL,
+      password_hash text NOT NULL
+    );
+  `);
   const { Pool } = db.adapters.createPg();
   const actualPool = new Pool();
   const products = [];
@@ -162,7 +178,10 @@ async function checkBehavior(check, context) {
     return { passed: true, actual: 'All behavioral checks passed.' };
   } catch (error) {
     if (!(error instanceof assert.AssertionError)) throw error;
-    return { passed: false, actual: errorText(error) };
+    return {
+      passed: false,
+      actual: errorText(error, 'Behavior check did not pass'),
+    };
   }
 }
 
@@ -202,5 +221,6 @@ try {
 } catch (error) {
   result = { cases: [], stdout: '', durationMs: 0, error: errorText(error) };
 }
-process.stdout.write(JSON.stringify(result));
-process.exit(0);
+process.stdout.write(JSON.stringify(result), () => {
+  process.exit(0);
+});

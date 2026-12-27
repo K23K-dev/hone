@@ -15,7 +15,7 @@ type jobStore struct{ pool *pgxpool.Pool }
 var (
 	errProblemMissing = errors.New("This problem is no longer available. Refresh the page.")
 	errJobNotFound    = errors.New("Job not found.")
-	errJobOwnership   = errors.New("job lease is no longer owned")
+	errJobLeaseLost   = errors.New("job lease is no longer owned")
 )
 
 type claimedJob struct {
@@ -51,6 +51,17 @@ func (s *jobStore) grading(ctx context.Context, problemID string) ([]byte, error
 		return nil, errProblemMissing
 	}
 	return grading, err
+}
+
+func (s *jobStore) submissionGrading(ctx context.Context, job *claimedJob) (string, []byte, error) {
+	var state string
+	var grading []byte
+	err := s.pool.QueryRow(ctx, `
+		SELECT j.state, p.grading
+		FROM jobs AS j
+		JOIN problems AS p ON p.id = j.problem_id
+		WHERE j.id = $1 AND j.owner_token = $2`, job.id, job.owner).Scan(&state, &grading)
+	return state, grading, err
 }
 
 func (s *jobStore) find(ctx context.Context, id string) (*JobSnapshot, error) {
@@ -103,7 +114,7 @@ func (s *jobStore) finish(ctx context.Context, job *claimedJob, outcome jobOutco
 		err := tx.QueryRow(ctx, `SELECT state FROM jobs WHERE id = $1 AND owner_token = $2 FOR UPDATE`,
 			job.id, job.owner).Scan(&current)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return errJobOwnership
+			return errJobLeaseLost
 		}
 		if err != nil {
 			return err
@@ -117,9 +128,19 @@ func (s *jobStore) finish(ctx context.Context, job *claimedJob, outcome jobOutco
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE jobs SET state = $2, result = $3, error = NULLIF($4, ''), owner_token = NULL, lease_until = NULL
-			WHERE id = $1`, job.id, outcome.state, encoded, outcome.failure); err != nil {
+
+		_, err = tx.Exec(ctx, `
+			UPDATE jobs
+			SET state = $2,
+			    result = $3,
+			    error = NULLIF($4, ''),
+			    owner_token = NULL,
+			    lease_until = NULL
+			WHERE id = $1`,
+			job.id, outcome.state, encoded, outcome.failure,
+		)
+
+		if err != nil {
 			return err
 		}
 		if outcome.state != "completed" {
@@ -134,7 +155,11 @@ func (s *jobStore) finish(ctx context.Context, job *claimedJob, outcome jobOutco
 func (s *jobStore) cancel(ctx context.Context, id string) (*JobSnapshot, error) {
 	return scanJob(s.pool.QueryRow(ctx, `
 		UPDATE jobs
-		SET state = CASE state WHEN 'queued' THEN 'canceled' WHEN 'running' THEN 'canceling' ELSE state END
+		SET state = CASE state
+			WHEN 'queued' THEN 'canceled'
+			WHEN 'running' THEN 'canceling'
+			ELSE state
+		END
 		WHERE id = $1
 		RETURNING id, state, result, error`, id))
 }

@@ -24,10 +24,27 @@ class BoundedOutput(io.StringIO):
 def exact(actual, expected):
     if type(actual) is not type(expected):
         return False
+
     if isinstance(expected, (list, tuple)):
-        return len(actual) == len(expected) and all(exact(a, b) for a, b in zip(actual, expected))
+        if len(actual) != len(expected):
+            return False
+
+        for actual_item, expected_item in zip(actual, expected):
+            if not exact(actual_item, expected_item):
+                return False
+
+        return True
+
     if isinstance(expected, dict):
-        return actual.keys() == expected.keys() and all(exact(actual[k], expected[k]) for k in expected)
+        if actual.keys() != expected.keys():
+            return False
+
+        for key in expected:
+            if not exact(actual[key], expected[key]):
+                return False
+
+        return True
+
     if isinstance(expected, float):
         return math.isclose(actual, expected, rel_tol=1e-7, abs_tol=1e-9)
     return actual == expected
@@ -86,17 +103,21 @@ class SolutionView:
         self._instance = None
 
     def __getattr__(self, name):
-        solution = self._module.__dict__.get('Solution')
-        if name != 'Solution' and isinstance(solution, type) and callable(getattr(solution, name, None)):
+        solution_class = self._module.__dict__.get('Solution')
+
+        if not isinstance(solution_class, type):
+            return getattr(self._module, name)
+
+        if name != 'Solution' and callable(getattr(solution_class, name, None)):
             if self._instance is None:
-                self._instance = solution()
+                self._instance = solution_class()
+
             return entry_point(self._instance, name, 'Define a callable method named Solution.{0}.')
+
         try:
             return getattr(self._module, name)
         except AttributeError:
-            if isinstance(solution, type):
-                raise ValueError(ENTRY_POINT_ERROR.format(name)) from None
-            raise
+            raise ValueError(ENTRY_POINT_ERROR.format(name)) from None
 
 
 def solution_module(code):
@@ -146,7 +167,8 @@ def grade_python_case(code, case, scientific):
     args = ast.literal_eval(case['args'])
     expected = ast.literal_eval(case['expected'])
     original = copy.deepcopy(args) if case.get('unchangedArgs') else None
-    actual = entry_point(module, case['entryPoint'])(*args)
+    function = entry_point(module, case['entryPoint'])
+    actual = function(*args)
     if not exact(actual, expected):
         return False, repr(actual)
     if original is not None and not exact(args, original):

@@ -16,21 +16,16 @@ func parseGrading(spec []byte) (string, int, error) {
 		Runtime string            `json:"runtime"`
 		Cases   []json.RawMessage `json:"cases"`
 	}
-	if json.Unmarshal(spec, &parsed) != nil || len(parsed.Cases) == 0 {
-		return "", 0, errInvalidGrading
-	}
+	err := json.Unmarshal(spec, &parsed)
 	image := graderImages[parsed.Runtime]
-	if image == "" {
+
+	if err != nil || image == "" || len(parsed.Cases) == 0 {
 		return "", 0, errInvalidGrading
 	}
 	return image, len(parsed.Cases), nil
 }
 
-func (q *jobQueue) grade(ctx context.Context, problemID, code, mode string) (*RunResult, int, error) {
-	spec, err := q.store.grading(ctx, problemID)
-	if err != nil {
-		return nil, 0, err
-	}
+func (q *jobQueue) grade(ctx context.Context, problemID, code, mode string, spec []byte) (*RunResult, int, error) {
 	image, total, err := parseGrading(spec)
 	if err != nil {
 		return nil, 0, err
@@ -38,6 +33,10 @@ func (q *jobQueue) grade(ctx context.Context, problemID, code, mode string) (*Ru
 	payload, _ := json.Marshal(map[string]any{
 		"problemId": problemID, "spec": json.RawMessage(spec), "code": code, "mode": mode,
 	})
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+
 	started := time.Now()
 	output, err := q.sandbox.run(ctx, image, payload)
 	if limit, ok := errors.AsType[limitError](err); ok {

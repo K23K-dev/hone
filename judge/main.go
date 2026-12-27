@@ -85,16 +85,12 @@ func serve(ctx context.Context) error {
 }
 
 func newHandler(token string, judge JudgeServiceHandler) http.Handler {
-	prefix, handler := NewJudgeServiceHandler(judge, connect.WithReadMaxBytes(1<<20))
-	legacy := strings.TrimSpace(os.Getenv("JUDGE_LEGACY_SERVICE"))
+	_, handler := NewJudgeServiceHandler(judge, connect.WithReadMaxBytes(1<<20))
 	expected := []byte("Bearer " + token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), expected) != 1 {
 			http.Error(w, "Judge authentication is required.", http.StatusUnauthorized)
 			return
-		}
-		if method, ok := strings.CutPrefix(r.URL.Path, "/"+legacy+"/"); legacy != "" && ok {
-			r.URL.Path = prefix + method
 		}
 		handler.ServeHTTP(w, r)
 	})
@@ -104,13 +100,18 @@ func (q *jobQueue) Run(ctx context.Context, request *RunRequest) (*RunResult, er
 	if err := q.acquire(); err != nil {
 		return nil, rpcError(err)
 	}
-	defer q.notify()
-	defer q.release()
+	defer q.releaseAndNotify()
+
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stopWatchingShutdown := context.AfterFunc(q.ctx, cancel)
 	defer stopWatchingShutdown()
-	result, _, err := q.grade(ctx, request.ProblemId, request.Code, "example")
+
+	spec, err := q.store.grading(ctx, request.ProblemId)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	result, _, err := q.grade(ctx, request.ProblemId, request.Code, "example", spec)
 	return result, rpcError(err)
 }
 
@@ -134,8 +135,8 @@ func (q *jobQueue) CancelJob(ctx context.Context, request *JobRequest) (*JobSnap
 	job, err := q.store.cancel(ctx, request.JobId)
 	if err == nil {
 		q.mu.Lock()
-		if stop := q.active[request.JobId]; stop != nil {
-			stop()
+		if attempt := q.cancelByJobID[request.JobId]; attempt != nil {
+			attempt.cancel()
 		}
 		q.mu.Unlock()
 	}

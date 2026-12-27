@@ -26,14 +26,29 @@ router.get('/progress', async (c) => c.json(await readProgress()));
 
 router.post('/run', async (c) => {
   const input = ExecutionRequest.parse(await c.req.json());
-  return input.mode === 'submit'
-    ? c.json(await judge.submit(input), 202)
-    : c.json(await judge.run(input, c.req.raw.signal));
-});
-router.get('/jobs/:id', async (c) => c.json(await judge.getJob(jobId.parse(c.req.param('id')), c.req.raw.signal)));
-router.post('/jobs/:id/cancel', async (c) => c.json(await judge.cancelJob(jobId.parse(c.req.param('id')))));
 
-const STATUSES: Partial<Record<Code, 404 | 409 | 429>> = {
+  if (input.mode === 'submit') {
+    const job = await judge.submit(input);
+    return c.json(job, 202);
+  }
+
+  const result = await judge.run(input, c.req.raw.signal);
+  return c.json(result);
+});
+
+router.get('/jobs/:id', async (c) => {
+  const id = jobId.parse(c.req.param('id'));
+  const job = await judge.getJob(id, c.req.raw.signal);
+  return c.json(job);
+});
+
+router.post('/jobs/:id/cancel', async (c) => {
+  const id = jobId.parse(c.req.param('id'));
+  const job = await judge.cancelJob(id);
+  return c.json(job);
+});
+
+const PUBLIC_JUDGE_ERRORS: Partial<Record<Code, 404 | 409 | 429>> = {
   [Code.NotFound]: 404,
   [Code.FailedPrecondition]: 409,
   [Code.ResourceExhausted]: 429,
@@ -43,9 +58,13 @@ router.onError((error, c) => {
   if (error instanceof ZodError || error instanceof SyntaxError)
     return c.json({ error: 'The request is invalid.' }, 400);
   if (error instanceof ConnectError) {
-    const status = STATUSES[error.code];
-    const message = status ? error.rawMessage : 'The judge is unavailable. Try again shortly.';
-    return c.json({ error: message }, status ?? 503);
+    const status = PUBLIC_JUDGE_ERRORS[error.code];
+
+    if (status) {
+      return c.json({ error: error.rawMessage }, status);
+    }
+
+    return c.json({ error: 'The judge is unavailable. Try again shortly.' }, 503);
   }
   console.error(error);
   return c.json({ error: 'The server is temporarily unavailable. Try again shortly.' }, 503);

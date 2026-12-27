@@ -136,17 +136,3 @@ To update the judge, repeat steps 3 and 4 for what changed, then
 
 The schema lives in Neon, and database changes are applied by hand; starting or deploying the
 website doesn't change it. Never commit credentials.
-
-### Upgrading the judge service
-
-Both sides use `hone.v1.JudgeService` by default. Leave `JUDGE_LEGACY_SERVICE` unset for new installs.
-When upgrading an existing deployment, use the previous package name from the deployed
-`judge.proto` followed by `.JudgeService` as the temporary value.
-
-1. Set `JUDGE_LEGACY_SERVICE` in the VM's `judge.env` and deploy the new judge first.
-   It accepts both service names with the same authentication.
-2. Deploy the website with the variable unset. Verify Run and Submit.
-3. Once all clients have switched, remove the variable from the VM and restart the judge.
-
-If the new website must talk to an older judge, set the same variable on the website
-to send requests to the previous service until the VM is upgraded.

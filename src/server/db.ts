@@ -35,8 +35,16 @@ export async function readProgress(): Promise<ProgressData> {
   );
   const progress: ProgressData = {};
   for (const { problem_id: id, attempt } of rows) {
-    const entry = (progress[id] ??= { solved: false, attempts: [] });
-    entry.solved ||= attempt.status === 'accepted';
+    if (!progress[id]) {
+      progress[id] = { solved: false, attempts: [] };
+    }
+
+    const entry = progress[id];
+
+    if (attempt.status === 'accepted') {
+      entry.solved = true;
+    }
+
     entry.attempts.push(attempt);
   }
   for (const entry of Object.values(progress)) entry.attempts = entry.attempts.slice(-20);

@@ -38,13 +38,18 @@ var errContainerFailed = errors.New("The execution container failed. Try again s
 type sandbox struct{ docker *client.Client }
 
 func (s *sandbox) prepare(ctx context.Context) bool {
-	for waiting := false; ; waiting = true {
+	loggedWait := false
+
+	for {
 		if s.removeLeftovers(ctx) == nil {
 			return true
 		}
-		if !waiting {
+
+		if !loggedWait {
 			log.Print("Waiting for Docker and the grader images.")
+			loggedWait = true
 		}
+
 		select {
 		case <-ctx.Done():
 			return false
@@ -77,6 +82,7 @@ func (s *sandbox) removeLeftovers(ctx context.Context) error {
 func (s *sandbox) run(ctx context.Context, image string, payload []byte) ([]byte, error) {
 	runCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+
 	failed := func(cause error) ([]byte, error) {
 		switch {
 		case ctx.Err() != nil:
@@ -91,56 +97,99 @@ func (s *sandbox) run(ctx context.Context, image string, payload []byte) ([]byte
 
 	name := "cp-job-" + rand.Text()
 	defer s.remove(name)
-	setupCtx, finishSetup := context.WithTimeout(context.WithoutCancel(runCtx), 10*time.Second)
-	defer finishSetup()
-	created, err := s.docker.ContainerCreate(setupCtx, executionContainer(image, name))
-	if err != nil {
-		return failed(err)
-	}
-	stream, err := s.docker.ContainerAttach(setupCtx, created.ID, client.ContainerAttachOptions{
-		Stream: true, Stdin: true, Stdout: true, Stderr: true,
-	})
+
+	id, stream, err := s.createAndAttach(runCtx, image, name)
 	if err != nil {
 		return failed(err)
 	}
 	defer stream.Close()
-	finishSetup()
+
 	stopClosing := context.AfterFunc(runCtx, stream.Close)
 	defer stopClosing()
-	if _, err = s.docker.ContainerStart(runCtx, created.ID, client.ContainerStartOptions{}); err != nil {
+
+	_, err = s.docker.ContainerStart(runCtx, id, client.ContainerStartOptions{})
+	if err != nil {
 		return failed(err)
 	}
 
-	sent := make(chan error, 1)
+	output, err := exchangeWithGrader(stream, payload)
+	if err != nil {
+		return failed(err)
+	}
+
+	wait := s.docker.ContainerWait(runCtx, id, client.ContainerWaitOptions{
+		Condition: container.WaitConditionNotRunning,
+	})
+
+	var exit container.WaitResponse
+	select {
+	case exit = <-wait.Result:
+	case err := <-wait.Error:
+		return failed(err)
+	}
+
+	switch {
+	case runCtx.Err() != nil || exit.Error != nil:
+		return failed(runCtx.Err())
+	case exit.StatusCode == 0:
+		return output, nil
+	case s.oomKilled(runCtx, id):
+		return nil, errOutOfMemory
+	default:
+		return failed(errContainerFailed)
+	}
+}
+
+func (s *sandbox) createAndAttach(
+	ctx context.Context,
+	image, name string,
+) (string, *client.ContainerAttachResult, error) {
+	setupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+
+	created, err := s.docker.ContainerCreate(setupCtx, executionContainer(image, name))
+	if err != nil {
+		return "", nil, err
+	}
+
+	stream, err := s.docker.ContainerAttach(setupCtx, created.ID, client.ContainerAttachOptions{
+		Stream: true,
+		Stdin:  true,
+		Stdout: true,
+		Stderr: true,
+	})
+	if err != nil {
+		return "", nil, err
+	}
+
+	return created.ID, &stream, nil
+}
+
+func exchangeWithGrader(
+	stream *client.ContainerAttachResult,
+	payload []byte,
+) ([]byte, error) {
+	inputSent := make(chan error, 1)
+
 	go func() {
 		_, err := io.Copy(stream.Conn, bytes.NewReader(payload))
 		if err == nil {
 			err = stream.CloseWrite()
 		}
-		sent <- err
+		inputSent <- err
 	}()
+
 	var stdout cappedBuffer
-	if _, err = stdcopy.StdCopy(&stdout, io.Discard, stream.Reader); err != nil {
-		return failed(err)
+
+	_, err := stdcopy.StdCopy(&stdout, io.Discard, stream.Reader)
+	if err != nil {
+		return nil, err
 	}
-	if err = <-sent; err != nil {
-		return failed(err)
+
+	if err := <-inputSent; err != nil {
+		return nil, err
 	}
-	wait := s.docker.ContainerWait(runCtx, created.ID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
-	var exit container.WaitResponse
-	select {
-	case exit = <-wait.Result:
-	case err = <-wait.Error:
-		return failed(err)
-	}
-	switch {
-	case runCtx.Err() != nil || exit.Error != nil:
-		return failed(runCtx.Err())
-	case exit.StatusCode != 0 && s.oomKilled(runCtx, created.ID):
-		return nil, errOutOfMemory
-	case exit.StatusCode != 0:
-		return failed(nil)
-	}
+
 	return stdout.Bytes(), nil
 }
 
@@ -159,19 +208,38 @@ func (s *sandbox) remove(name string) {
 }
 
 func executionContainer(image, name string) client.ContainerCreateOptions {
+	const memoryLimit = 1 << 30
+	const cpuLimit = 2
 	processLimit := int64(256)
+
 	return client.ContainerCreateOptions{
 		Name: name,
 		Config: &container.Config{
-			Image: image, User: "65534:65534", WorkingDir: "/work",
-			OpenStdin: true, StdinOnce: true, AttachStdin: true, AttachStdout: true, AttachStderr: true,
-			Env:    []string{"HOME=/work", "TMPDIR=/tmp"},
-			Labels: map[string]string{judgeLabel: "1"},
+			Image:        image,
+			User:         "65534:65534",
+			WorkingDir:   "/work",
+			OpenStdin:    true,
+			StdinOnce:    true,
+			AttachStdin:  true,
+			AttachStdout: true,
+			AttachStderr: true,
+			Env:          []string{"HOME=/work", "TMPDIR=/tmp"},
+			Labels:       map[string]string{judgeLabel: "1"},
 		},
 		HostConfig: &container.HostConfig{
-			NetworkMode: "none", ReadonlyRootfs: true, CapDrop: []string{"ALL"},
-			SecurityOpt: []string{"no-new-privileges"}, LogConfig: container.LogConfig{Type: "none"},
-			Resources: container.Resources{Memory: 1 << 30, MemorySwap: 1 << 30, NanoCPUs: 2e9, PidsLimit: &processLimit},
+			NetworkMode:    "none",
+			ReadonlyRootfs: true,
+			CapDrop:        []string{"ALL"},
+			SecurityOpt:    []string{"no-new-privileges"},
+			LogConfig:      container.LogConfig{Type: "none"},
+
+			Resources: container.Resources{
+				Memory:     memoryLimit,
+				MemorySwap: memoryLimit,
+				NanoCPUs:   cpuLimit * 1_000_000_000,
+				PidsLimit:  &processLimit,
+			},
+
 			Tmpfs: map[string]string{
 				"/work": "rw,nosuid,size=256m,mode=1777",
 				"/tmp":  "rw,nosuid,size=128m,mode=1777",
