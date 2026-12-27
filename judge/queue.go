@@ -45,31 +45,37 @@ func newJobQueue(store *jobStore, sandbox *sandbox) *jobQueue {
 }
 
 func (q *jobQueue) start() {
-	time.AfterFunc(leaseDuration+time.Second, q.notify)
+	recovery := time.After(leaseDuration + time.Second)
 	for {
-		for q.claimOne() {
+		claimed, err := q.claimOne()
+		if claimed {
+			continue
+		}
+		var retry <-chan time.Time
+		if err != nil {
+			retry = time.After(5 * time.Second)
+			recovery = time.After(leaseDuration + time.Second)
 		}
 		select {
 		case <-q.ctx.Done():
 			return
 		case <-q.wake:
+		case <-retry:
+		case <-recovery:
 		}
 	}
 }
 
-func (q *jobQueue) claimOne() bool {
+func (q *jobQueue) claimOne() (bool, error) {
 	if q.acquire() != nil {
-		return false
+		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(q.ctx, 5*time.Second)
 	job, err := q.store.claim(ctx)
 	cancel()
 	if err != nil || job == nil {
 		q.release()
-		if err != nil && q.ctx.Err() == nil {
-			time.AfterFunc(5*time.Second, q.notify)
-		}
-		return false
+		return false, err
 	}
 	ctx, cancel = context.WithCancel(q.ctx)
 	q.mu.Lock()
@@ -84,7 +90,7 @@ func (q *jobQueue) claimOne() bool {
 		q.release()
 		q.notify()
 	}()
-	return true
+	return true, nil
 }
 
 func (q *jobQueue) work(ctx context.Context, job *claimedJob) {
@@ -109,7 +115,6 @@ func (q *jobQueue) work(ctx context.Context, job *claimedJob) {
 			failure = "The execution runtime was interrupted."
 		}
 	}
-	// Save even after a cancel: the SQL rejects a stale owner, and a saved Stop beats the result.
 	saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := q.store.finish(saveCtx, job, state, result, total, failure); err != nil && !errors.Is(err, errJobOwnership) {
@@ -118,24 +123,35 @@ func (q *jobQueue) work(ctx context.Context, job *claimedJob) {
 	}
 }
 
+func parseGrading(spec []byte) (string, int, error) {
+	var parsed struct {
+		Runtime string            `json:"runtime"`
+		Cases   []json.RawMessage `json:"cases"`
+	}
+	if json.Unmarshal(spec, &parsed) != nil || len(parsed.Cases) == 0 {
+		return "", 0, errInvalidGrading
+	}
+	image := graderImages[parsed.Runtime]
+	if image == "" {
+		return "", 0, errInvalidGrading
+	}
+	return image, len(parsed.Cases), nil
+}
+
 func (q *jobQueue) grade(ctx context.Context, problemID, code, mode string) (*RunResult, int, error) {
 	spec, err := q.store.grading(ctx, problemID)
 	if err != nil {
 		return nil, 0, err
 	}
-	var parsed struct {
-		Runtime string            `json:"runtime"`
-		Cases   []json.RawMessage `json:"cases"`
-	}
-	if json.Unmarshal(spec, &parsed) != nil || graderImages[parsed.Runtime] == "" {
-		return nil, 0, errInvalidGrading
+	image, total, err := parseGrading(spec)
+	if err != nil {
+		return nil, 0, err
 	}
 	payload, _ := json.Marshal(map[string]any{
 		"problemId": problemID, "spec": json.RawMessage(spec), "code": code, "mode": mode,
 	})
-	total := len(parsed.Cases)
 	started := time.Now()
-	output, err := q.sandbox.run(ctx, graderImages[parsed.Runtime], payload)
+	output, err := q.sandbox.run(ctx, image, payload)
 	if limit, ok := errors.AsType[limitError](err); ok {
 		message := limit.Error()
 		return &RunResult{Error: &message, DurationMs: float64(time.Since(started).Milliseconds())}, total, nil
@@ -187,15 +203,8 @@ func (q *jobQueue) drain(grace time.Duration) {
 	q.mu.Lock()
 	q.draining = true
 	q.mu.Unlock()
-	finished := make(chan struct{})
-	go func() {
-		q.running.Wait()
-		close(finished)
-	}()
-	select {
-	case <-finished:
-	case <-time.After(grace):
-	}
+	timer := time.AfterFunc(grace, q.cancelWork)
+	q.running.Wait()
+	timer.Stop()
 	q.cancelWork()
-	<-finished
 }

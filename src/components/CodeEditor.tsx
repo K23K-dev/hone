@@ -75,7 +75,6 @@ export default function CodeEditor({
         'aria-label': `${language} solution editor`,
         spellcheck: 'false',
       }),
-      // Keep completion mounted while a run makes the editor read-only; its timers still use it.
       autocompletion({
         activateOnTyping: !readOnly,
         defaultKeymap: false,

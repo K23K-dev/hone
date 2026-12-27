@@ -1,4 +1,4 @@
-module github.com/K23K-dev/corecode/judge
+module github.com/K23K-dev/hone/judge
 
 go 1.27.0
 

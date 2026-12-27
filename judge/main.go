@@ -41,6 +41,7 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return errors.New("Cannot listen on " + judgeAddress + "; check whether another judge is running.")
 	}
+	defer listener.Close()
 	pool, err := pgxpool.NewWithConfig(ctx, database)
 	if err != nil {
 		return errors.New("Cannot configure the judge's Neon connection.")
@@ -66,24 +67,34 @@ func serve(ctx context.Context) error {
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       75 * time.Second,
 	}
-	go server.Serve(listener)
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
 	log.Printf("Judge listening on %s.", judgeAddress)
 
-	<-ctx.Done()
+	select {
+	case <-ctx.Done():
+	case err = <-served:
+	}
 	queue.drain(5 * time.Second)
 	shutdown, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	server.Shutdown(shutdown)
-	return nil
+	if server.Shutdown(shutdown) != nil {
+		server.Close()
+	}
+	return err
 }
 
 func newHandler(token string, judge JudgeServiceHandler) http.Handler {
-	_, handler := NewJudgeServiceHandler(judge, connect.WithReadMaxBytes(1<<20))
+	prefix, handler := NewJudgeServiceHandler(judge, connect.WithReadMaxBytes(1<<20))
+	legacy := strings.TrimSpace(os.Getenv("JUDGE_LEGACY_SERVICE"))
 	expected := []byte("Bearer " + token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), expected) != 1 {
 			http.Error(w, "Judge authentication is required.", http.StatusUnauthorized)
 			return
+		}
+		if method, ok := strings.CutPrefix(r.URL.Path, "/"+legacy+"/"); legacy != "" && ok {
+			r.URL.Path = prefix + method
 		}
 		handler.ServeHTTP(w, r)
 	})
@@ -104,8 +115,11 @@ func (q *jobQueue) Run(ctx context.Context, request *RunRequest) (*RunResult, er
 
 func (q *jobQueue) Submit(ctx context.Context, request *SubmitRequest) (*JobSnapshot, error) {
 	job, err := q.store.submit(ctx, request.SubmissionId, request.ProblemId, request.Code)
-	if err == nil {
+	if !errors.Is(err, errProblemMissing) {
 		q.notify()
+		if err != nil {
+			time.AfterFunc(leaseDuration, q.notify)
+		}
 	}
 	return job, rpcError(err)
 }
@@ -153,7 +167,6 @@ func databaseConfig(value string) (*pgxpool.Config, error) {
 	}
 	database, err := pgxpool.ParseConfig(value)
 	if err != nil {
-		// Parser errors may include the password, so they are never shown.
 		return nil, errors.New("POSTGRES_URL must be a PostgreSQL connection string.")
 	}
 	connection := database.ConnConfig

@@ -1,23 +1,23 @@
 import assert from 'node:assert/strict';
 import { Console } from 'node:console';
 import { writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { Writable } from 'node:stream';
 import { json } from 'node:stream/consumers';
-import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import express from 'express';
 import { newDb } from 'pg-mem';
 import request from 'supertest';
 
-const require = createRequire(import.meta.url);
 const MAX_OUTPUT = 16 * 1024;
 const bounded = (value, limit = 4000) => String(value).slice(0, limit);
 const errorText = (error) => bounded(error?.message ?? error);
-const fixtureExports = {
-  './db.js': ['pool', 'withDatabaseClient'],
-  './auth.js': ['hashPassword', 'comparePassword', 'signToken', 'verifyToken'],
-  './users.js': ['insertUser', 'findUserByEmail'],
+const namedExports = (...names) =>
+  names.map((name) => `export const ${name} = globalThis.__fixtures.${name};`).join('\n');
+const fixtureModules = {
+  './db.js': namedExports('pool', 'withDatabaseClient'),
+  './auth.js': namedExports('hashPassword', 'comparePassword', 'signToken', 'verifyToken'),
+  './users.js': namedExports('insertUser', 'findUserByEmail'),
+  axios: 'export default globalThis.__fixtures.axios;',
 };
 
 async function compile(code, spec) {
@@ -39,28 +39,14 @@ async function compile(code, spec) {
       {
         name: 'scaffold-dependencies',
         setup(builder) {
-          builder.onResolve({ filter: /.*/ }, (args) => {
-            if (!args.importer.includes('candidate.')) return;
-            if (Object.hasOwn(fixtureExports, args.path)) return { path: args.path, namespace: 'fixture' };
-            if (args.path === 'axios') return { path: 'axios', namespace: 'fixture' };
-            if (args.path === 'express') return { path: require.resolve('express'), external: true };
-            return {
-              errors: [
-                {
-                  text: `Import ${JSON.stringify(args.path)} is not provided in this exercise sandbox.`,
-                },
-              ],
-            };
+          builder.onResolve({ filter: /.*/ }, ({ path, importer }) => {
+            if (!importer.includes('candidate.')) return;
+            if (Object.hasOwn(fixtureModules, path)) return { path, namespace: 'fixture' };
+            if (path === 'express') return { path: import.meta.resolve('express'), external: true };
+            const text = `Import ${JSON.stringify(path)} is not provided in this exercise sandbox.`;
+            return { errors: [{ text }] };
           });
-          builder.onLoad({ filter: /.*/, namespace: 'fixture' }, (args) => ({
-            contents:
-              args.path === 'axios'
-                ? 'export default globalThis.__fixtures.axios;'
-                : fixtureExports[args.path]
-                    .map((name) => `export const ${name} = globalThis.__fixtures.${name};`)
-                    .join('\n'),
-            loader: 'js',
-          }));
+          builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents: fixtureModules[path] }));
         },
       },
     ],
@@ -68,7 +54,7 @@ async function compile(code, spec) {
   return result.outputFiles[0].text;
 }
 
-async function gradeSubmission(request) {
+async function gradeSubmission({ spec, code, mode }) {
   const started = performance.now();
   let stdout = '',
     failure;
@@ -81,37 +67,23 @@ async function gradeSubmission(request) {
   globalThis.console = new Console({ stdout: capture });
   const results = [];
   try {
-    const spec = request.spec;
-    const tests = request.mode === 'example' ? spec.cases.slice(0, 1) : spec.cases;
-    const compiled = await compile(request.code, spec);
-    for (let index = 0; index < tests.length; index++) {
-      const test = tests[index];
-      const result = {
-        name: test.name,
-        input: bounded(test.input),
-        expected: bounded(test.expected),
-      };
+    const tests = mode === 'example' ? spec.cases.slice(0, 1) : spec.cases;
+    const compiled = await compile(code, spec);
+    for (const [index, test] of tests.entries()) {
+      const result = { name: test.name, input: bounded(test.input), expected: bounded(test.expected) };
       try {
-        const path = `/work/candidate-${index}.mjs`;
-        await writeFile(path, compiled, { flag: 'wx', mode: 0o600 });
-        await gradeCase(spec, test, path);
-        result.passed = true;
-        result.actual = 'All behavioral checks passed.';
+        const url = new URL(`file:///work/candidate-${index}.mjs`);
+        await writeFile(url, compiled, { flag: 'wx', mode: 0o600 });
+        const outcome = await gradeCase(spec, test, url);
+        results.push({ ...result, ...outcome });
       } catch (error) {
-        result.passed = false;
-        result.error = errorText(error);
+        results.push({ ...result, passed: false, error: errorText(error) });
       }
-      results.push(result);
     }
   } catch (error) {
     failure = errorText(error);
   }
-  return {
-    cases: results,
-    stdout,
-    durationMs: Math.round(performance.now() - started),
-    ...(failure !== undefined && { error: failure }),
-  };
+  return { cases: results, stdout, durationMs: Math.round(performance.now() - started), error: failure };
 }
 
 function response() {
@@ -141,8 +113,7 @@ const deadline = (promise) =>
   Promise.race([
     promise,
     new Promise((_, reject) => {
-      const timer = setTimeout(() => reject(new Error('Operation did not complete.')), 1500);
-      timer.unref();
+      setTimeout(() => reject(new Error('Operation did not complete.')), 1500).unref();
     }),
   ]);
 
@@ -155,15 +126,12 @@ async function fixtureDatabase() {
   const actualPool = new Pool();
   const products = [];
   for (let id = 1; id <= 45; id++) {
-    const product = {
-      id,
-      name: id === 7 ? 'Tea' : 'Product ' + String(46 - id).padStart(2, '0'),
-      price: id === 7 ? 4.5 : id / 2,
-    };
-    products.push(product);
+    const name = id === 7 ? 'Tea' : 'Product ' + String(46 - id).padStart(2, '0');
+    const price = id === 7 ? 4.5 : id / 2;
+    products.push({ id, name, price });
     await actualPool.query('INSERT INTO products (name, price, created_at) VALUES ($1,$2,$3)', [
-      product.name,
-      product.price,
+      name,
+      price,
       new Date(Date.UTC(2026, 0, id)),
     ]);
   }
@@ -182,7 +150,17 @@ const helpers = { assert, express, request, response, deferred, deadline };
 const specFunction = (source) =>
   new Function(...Object.keys(helpers), `return (${source});`)(...Object.values(helpers));
 
-async function gradeCase(spec, test, path) {
+async function checkBehavior(check, context) {
+  try {
+    await check(context);
+    return { passed: true, actual: 'All behavioral checks passed.' };
+  } catch (error) {
+    if (!(error instanceof assert.AssertionError)) throw error;
+    return { passed: false, actual: errorText(error) };
+  }
+}
+
+async function gradeCase(spec, test, url) {
   const calls = [];
   const context = {
     variant: test.variant,
@@ -195,14 +173,15 @@ async function gradeCase(spec, test, path) {
     context.database = await fixtureDatabase();
     context.fixtures.pool = context.database.pool;
   }
-  if (spec.fixtures) specFunction(spec.fixtures)(context);
-  globalThis.__fixtures = context.fixtures;
   try {
-    const { __candidate: candidate } = await import(pathToFileURL(path).href);
-    assert.equal(typeof candidate, 'function', 'The requested function must exist.');
+    if (spec.fixtures) await specFunction(spec.fixtures)(context);
+    globalThis.__fixtures = context.fixtures;
+    const { __candidate: candidate } = await import(url.href);
+    if (typeof candidate !== 'function') throw new TypeError('The requested function must exist.');
     if (!spec.check) throw new Error('No backend behavioral check exists.');
-    await specFunction(spec.check)({ ...context, candidate });
+    return await checkBehavior(specFunction(spec.check), { ...context, candidate });
   } finally {
+    delete globalThis.__fixtures;
     await context.database?.actualPool.end();
   }
 }

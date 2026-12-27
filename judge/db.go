@@ -144,7 +144,7 @@ func attempt(job *claimedJob, result *RunResult, total int) []byte {
 	status := "failed"
 	if errored {
 		status = "error"
-	} else if passed == total {
+	} else if total > 0 && passed == total {
 		status = "accepted"
 	}
 	data, _ := json.Marshal(map[string]any{

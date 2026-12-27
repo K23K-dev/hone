@@ -2,7 +2,7 @@ version: v2
 plugins:
   - local: [go, run, google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12]
     out: judge
-    opt: module=github.com/K23K-dev/corecode/judge
+    opt: module=github.com/K23K-dev/hone/judge
   - local: [go, run, connectrpc.com/connect/cmd/protoc-gen-connect-go@v1.21.0]
     out: judge
-    opt: [module=github.com/K23K-dev/corecode/judge, simple, package_suffix]
+    opt: [module=github.com/K23K-dev/hone/judge, simple, package_suffix]

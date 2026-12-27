@@ -1,4 +1,3 @@
-# /etc/systemd/system/code-practice-judge.service
 [Unit]
 Description=Code Practice judge
 Requires=docker.service
@@ -8,12 +7,10 @@ Wants=network-online.target
 [Service]
 User=judge
 SupplementaryGroups=docker
-# POSTGRES_URL and JUDGE_TOKEN; readable only by root.
 EnvironmentFile=/etc/code-practice/judge.env
 ExecStart=/usr/local/bin/code-practice-judge
 Restart=always
 RestartSec=2
-# After SIGTERM the judge finishes or cancels its running work; systemd kills it at 40 seconds.
 TimeoutStopSec=40
 
 [Install]

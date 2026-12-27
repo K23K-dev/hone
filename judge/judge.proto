@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package corecode.judge.v1;
+package hone.v1;
 
-option go_package = "github.com/K23K-dev/corecode/judge;main";
+option go_package = "github.com/K23K-dev/hone/judge;main";
 
 service JudgeService {
   rpc Run(RunRequest) returns (RunResult);

@@ -1,4 +1,3 @@
-# Vercel CLI uploads do not use .gitignore.
 .env
 .env.*
 .git/

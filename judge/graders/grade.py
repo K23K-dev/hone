@@ -6,7 +6,11 @@ import json
 import math
 import sys
 import time
+import traceback
 import types
+
+SOLUTION_FILE = 'solution.py'
+ENTRY_POINT_ERROR = 'Define a callable method named Solution.{0}, or a standalone function named {0}.'
 
 
 class BoundedOutput(io.StringIO):
@@ -85,53 +89,59 @@ class SolutionView:
         if name != 'Solution' and isinstance(solution, type) and callable(getattr(solution, name, None)):
             if self._instance is None:
                 self._instance = solution()
-            method = getattr(self._instance, name, None)
-            if not callable(method):
-                raise ValueError('Define a callable method named Solution.' + name + '.')
-            return method
+            return entry_point(self._instance, name, 'Define a callable method named Solution.{0}.')
         try:
             return getattr(self._module, name)
         except AttributeError:
             if isinstance(solution, type):
-                raise ValueError('Define a callable method named Solution.' + name
-                                 + ', or a standalone function named ' + name + '.') from None
+                raise ValueError(ENTRY_POINT_ERROR.format(name)) from None
             raise
 
 
 def solution_module(code):
     module = types.ModuleType('solution')
     sys.modules['solution'] = module
-    exec(compile(code, 'solution.py', 'exec'), module.__dict__)
+    exec(compile(code, SOLUTION_FILE, 'exec'), module.__dict__)
     return SolutionView(module)
 
 
-def entry_point(module, name):
-    function = getattr(module, name, None)
+def entry_point(owner, name, message=ENTRY_POINT_ERROR):
+    function = getattr(owner, name, None)
     if not callable(function):
-        raise ValueError('Define a callable method named Solution.' + name
-                         + ', or a standalone function named ' + name + '.')
+        raise ValueError(message.format(name))
     return function
+
+
+def check_behavior(module, case, scientific):
+    scope = {'solution': module, 'exact': exact}
+    if scientific:
+        scope.update(_scientific_helpers())
+    try:
+        exec(compile(case['code'], 'behavior_test.py', 'exec'), scope)
+    except AssertionError as error:
+        if any(frame.f_code.co_filename == SOLUTION_FILE for frame, _ in traceback.walk_tb(error.__traceback__)):
+            raise
+        return False, str(error) or 'Behavior check did not pass'
+    return True, repr(scope.get('actual', 'Behavior checks passed'))
 
 
 def grade_python_case(code, case, scientific):
     module = solution_module(code)
-    scope = {'solution': module, 'exact': exact}
-    if scientific:
-        scope.update(_scientific_helpers())
     if 'code' in case:
-        exec(compile(case['code'], 'behavior_test.py', 'exec'), scope)
-        return repr(scope.get('actual', 'Behavior checks passed'))[:4000]
+        return check_behavior(module, case, scientific)
     args = ast.literal_eval(case['args'])
     expected = ast.literal_eval(case['expected'])
-    original = copy.deepcopy(args)
+    original = copy.deepcopy(args) if case.get('unchangedArgs') else None
     actual = entry_point(module, case['entryPoint'])(*args)
-    assert exact(actual, expected), f'Returned {actual!r}'
-    if case.get('unchangedArgs'):
-        assert exact(args, original), 'Input arguments were modified'
+    if not exact(actual, expected):
+        return False, repr(actual)
+    if original is not None and not exact(args, original):
+        return False, 'Input arguments were modified'
     if case.get('independentRows'):
         independent = type(actual) is list and all(type(row) is list for row in actual)
-        assert independent and len({id(row) for row in actual}) == len(actual), 'Rows share the same list'
-    return repr(actual)[:4000]
+        if not independent or len({id(row) for row in actual}) != len(actual):
+            return False, 'Rows share the same list'
+    return True, repr(actual)
 
 
 def grade_submission(job):
@@ -147,8 +157,8 @@ def grade_submission(job):
                   'expected': case['expected'], 'passed': False, 'actual': ''}
         try:
             with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-                result['actual'] = grade_python_case(code, case, scientific)
-            result['passed'] = True
+                result['passed'], actual = grade_python_case(code, case, scientific)
+                result['actual'] = actual[:4000]
         except BaseException as error:
             result['error'] = (type(error).__name__ + ': ' + str(error))[:4000]
             result['actual'] = str(error)[:4000] or 'Behavior check did not pass'

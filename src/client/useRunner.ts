@@ -58,7 +58,6 @@ export function useRunner(refreshProgress: () => void, problem: Problem, code: s
     try {
       job = await send({ mode: 'submit', problemId: problem.id, code, submissionId }, action);
     } catch (error) {
-      // The judge may have accepted the job even if every acknowledgement was lost.
       if (!action.stop.signal.aborted) throw error;
     }
 

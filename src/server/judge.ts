@@ -1,16 +1,9 @@
-import { Code, ConnectError, createClient, type CallOptions, type Client } from '@connectrpc/connect';
+import { createClient, type Client } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
-import { HTTPException } from 'hono/http-exception';
 import type { JobSnapshot, RunResult } from '@/shared';
 import * as pb from './judge_pb';
 
 type JudgeClient = Client<typeof pb.JudgeService>;
-
-const STATUSES: Partial<Record<Code, 404 | 409 | 429>> = {
-  [Code.NotFound]: 404,
-  [Code.FailedPrecondition]: 409,
-  [Code.ResourceExhausted]: 429,
-};
 
 let cached: JudgeClient | undefined;
 
@@ -20,36 +13,26 @@ function connect() {
   if (token.length < 32) throw new Error('JUDGE_TOKEN must be at least 32 characters.');
   const baseUrl = process.env.JUDGE_URL?.trim();
   if (!baseUrl) throw new Error('JUDGE_URL is required, for example https://judge.example.com.');
+  const legacy = process.env.JUDGE_LEGACY_SERVICE?.trim();
+  if (legacy && !/^([A-Za-z_]\w*\.)+JudgeService$/.test(legacy))
+    throw new Error('JUDGE_LEGACY_SERVICE must be a fully qualified JudgeService name.');
   return (cached = createClient(
     pb.JudgeService,
     createGrpcTransport({
       baseUrl,
+      defaultTimeoutMs: 10_000,
       interceptors: [
         (next) => (request) => {
           request.header.set('authorization', `Bearer ${token}`);
-          return next(request);
+          if (!legacy) return next(request);
+          const url = new URL(`../${legacy}/${request.method.name}`, request.url);
+          return next({ ...request, url: url.href });
         },
       ],
       pingIntervalMs: 10_000,
       pingTimeoutMs: 3000,
     }),
   ));
-}
-
-async function call<T>(
-  invoke: (client: JudgeClient, options: CallOptions) => Promise<T>,
-  timeoutMs: number,
-  signal?: AbortSignal,
-) {
-  try {
-    return await invoke(connect(), { timeoutMs, signal });
-  } catch (error) {
-    if (!(error instanceof ConnectError)) throw error;
-    const status = STATUSES[error.code];
-    throw new HTTPException(status ?? 503, {
-      message: status ? error.rawMessage : 'The judge is unavailable. Try again shortly.',
-    });
-  }
 }
 
 const toResult = ({ cases, stdout, error }: pb.RunResult): RunResult => ({
@@ -67,11 +50,9 @@ const toSnapshot = ({ jobId, state, result, error }: pb.JobSnapshot): JobSnapsho
 
 export const judge = {
   run: async (request: Parameters<JudgeClient['run']>[0], signal: AbortSignal) =>
-    toResult(await call((client, options) => client.run(request, options), 40_000, signal)),
-  submit: async (request: Parameters<JudgeClient['submit']>[0]) =>
-    toSnapshot(await call((client, options) => client.submit(request, options), 10_000)),
+    toResult(await connect().run(request, { timeoutMs: 40_000, signal })),
+  submit: async (request: Parameters<JudgeClient['submit']>[0]) => toSnapshot(await connect().submit(request)),
   getJob: async (jobId: string, signal: AbortSignal) =>
-    toSnapshot(await call((client, options) => client.getJob({ jobId }, options), 5000, signal)),
-  cancelJob: async (jobId: string) =>
-    toSnapshot(await call((client, options) => client.cancelJob({ jobId }, options), 10_000)),
+    toSnapshot(await connect().getJob({ jobId }, { timeoutMs: 5000, signal })),
+  cancelJob: async (jobId: string) => toSnapshot(await connect().cancelJob({ jobId })),
 };

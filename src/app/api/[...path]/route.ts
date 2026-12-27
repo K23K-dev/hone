@@ -3,9 +3,7 @@ import { router } from '@/server/router';
 
 async function handle(request: Request) {
   const response = router.fetch(request);
-  after(async () => {
-    await response;
-  });
+  after(() => response);
   return response;
 }
 

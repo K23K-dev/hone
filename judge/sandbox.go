@@ -91,7 +91,6 @@ func (s *sandbox) run(ctx context.Context, image string, payload []byte) ([]byte
 
 	name := "cp-job-" + rand.Text()
 	defer s.remove(name)
-	// Setup finishes even if Stop arrives, so no half-made container remains.
 	setupCtx, finishSetup := context.WithTimeout(context.WithoutCancel(runCtx), 10*time.Second)
 	defer finishSetup()
 	created, err := s.docker.ContainerCreate(setupCtx, executionContainer(image, name))
@@ -127,7 +126,6 @@ func (s *sandbox) run(ctx context.Context, image string, payload []byte) ([]byte
 	if err = <-sent; err != nil {
 		return failed(err)
 	}
-	// Always receive the SDK's unbuffered wait result, or its goroutine leaks.
 	wait := s.docker.ContainerWait(runCtx, created.ID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
 	var exit container.WaitResponse
 	select {
